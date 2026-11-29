@@ -417,7 +417,21 @@ def canonical_material_word(
     key = match_key(guess or "")
     raw = next(iter(_mm_tokens(guess)), None)
     word = _match_word(key.split(" ", 1)[0] if key else "", weight, allow_short=True, raw=raw)
-    return word or _context_word(session, context, weight)
+    if word:
+        return _katana_as_stml(word, weight, guess, context)
+    return _context_word(session, context, weight)
+
+
+def _katana_as_stml(word: str, weight: Counter[str], *texts: str | None) -> str:
+    """Просте «Katana» в листі — це диск STML (власник 23.11.26): журнал підбору
+    29.11.26 — картка писала «katana a1», оператор щоразу міняв на «stml a1».
+    Лише коли цех сам пише `stml` і в тексті немає UTML (то інша серія)."""
+    if word != "katana" or "stml" not in weight:
+        return word
+    said = " ".join(t or "" for t in texts)
+    if "utml" in match_key(said) or "утмл" in said.casefold():
+        return word
+    return "stml"
 
 
 def _context_word(session: Session, context: str | None, weight: Counter[str]) -> str | None:
@@ -449,7 +463,7 @@ def _context_words(session: Session, context: str | None, weight: Counter[str]):
                 names = material_id_by_name(session)
             if resolve_material_id(token, alias_rows, names or {}) is None:
                 continue
-        yield word
+        yield _katana_as_stml(word, weight, context)
 
 
 def canon_words_in(session: Session, text: str | None) -> list[str]:

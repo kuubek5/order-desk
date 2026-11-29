@@ -103,10 +103,12 @@ def test_plain_katana_in_letter_is_the_stml_the_operator_wrote(db):
     # Прод 26.11.26: «замовлено Katana STML A1 — у листі Katana A1» червоною
     # карткою сторожа. Власник: «Це один і той же» — просто katana = диск STML
     # (`disc_suggest.lines_conflict`, 23.11.26).
+    # 29.11.26 (журнал підбору): картка сама пише «stml a1», тож це вже збіг, а не
+    # «те саме, інакше записано» — рядка серед розбіжностей немає.
     _katana_canon(db)
-    order = _letter(db, subject="katana a1", guess="katana a1", operator="stml a1", client="Четвертий")
-    row = _row(mail_learn.report(db, 7, now=NOW), order)
-    assert row["висновок"] == mail_learn.OTHER_SPELLING
+    _letter(db, subject="katana a1", guess="katana a1", operator="stml a1", client="Четвертий")
+    out = mail_learn.report(db, 7, now=NOW)
+    assert out["підсумок"] == {mail_learn.MATCH: 1} and out["приклади"] == []
 
 
 def test_stml_against_utml_is_still_another_material(db):

@@ -601,3 +601,36 @@ def test_doceram_client_gets_code_by_letter_colour():
         # Звичка рахується ДО листа: роботи, старші за вікно, не входять.
         early = utc_now() - timedelta(days=200)
         assert doceram_habit_code(session, "Яна Тестова", "a2", before=early) is None
+
+
+def _katana_session(*, stml: bool = True):
+    session = make_session()
+    words = {"mono a3": 20, "katana a1": 6, "utml a2": 4}
+    if stml:
+        words["stml a1"] = 6
+    add_orders(session, words)
+    invalidate_cache()
+    return session
+
+
+@pytest.mark.parametrize("guess, context, expected", [
+    # Журнал підбору 29.11.26: картка писала «katana a1», оператор міняв на «stml a1».
+    ("Katana A1", None, "stml a1"),
+    ("Цирконій", "Katana A1, коронки", "stml a1"),
+    ("Katana STML A1", None, "stml a1"),
+    # UTML — інша серія Katana: не чіпаємо.
+    ("Katana UTML A2", None, "katana a2"),
+    ("Цирконій", "Katana UTML A2", "katana a2"),
+])
+def test_plain_katana_in_a_letter_is_the_stml_disc(guess, context, expected):
+    from app.services.material_suggest import best_material
+
+    with _katana_session() as session:
+        assert best_material(session, guess, context) == expected
+
+
+def test_katana_stays_when_the_shop_never_writes_stml():
+    from app.services.material_suggest import best_material
+
+    with _katana_session(stml=False) as session:
+        assert best_material(session, "Katana A1", None) == "katana a1"

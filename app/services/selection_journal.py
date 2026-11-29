@@ -205,6 +205,36 @@ def _offered(hint: dict[str, Any]) -> list[Optional[str]]:
     return [_disc_key(p["disc"]) for p in picks]
 
 
+NEW_DISC_HIT = "картка: новий диск — цех теж відкрив новий"
+NEW_DISC_MISSES = ("картка: новий диск, взяли початий", "картка: новий диск, взяли іншої висоти")
+
+
+def _pool_entry(hint: dict[str, Any], actual: Optional[str]) -> Optional[dict[str, Any]]:
+    """Що картка знала про взятий диск у момент показу (`pool`), або None."""
+    return next((p for p in hint.get("pool") or [] if _disc_key(p.get("d")) == actual), None)
+
+
+def new_disc_verdict(hint: dict[str, Any], actual: Optional[str], actual_height: Optional[int]) -> str:
+    """Картка радила НОВИЙ диск (кандидатів немає) — що зробив цех (29.11.26).
+
+    Раніше все це було одним «новий диск, взяли початий/інший» і йшло в промахи,
+    хоча цех часто відкривав саме новий диск потрібної висоти (листи 4443, 4345).
+    Новизну беремо з `pool` — диски, прочитані в момент показу; диска там немає —
+    «невідомо», не вгадуємо."""
+    heights = hint.get("heights") or []
+    if not heights:
+        # Висоти картка не знала (немає STL з exocad) — нового диска не радила.
+        return "картка: висоту не визначено"
+    entry = _pool_entry(hint, actual)
+    if entry is not None and not entry.get("s"):
+        return NEW_DISC_HIT if entry.get("h") in heights else NEW_DISC_MISSES[1]
+    if entry is not None:
+        return NEW_DISC_MISSES[0]
+    if actual_height is not None and actual_height not in heights:
+        return NEW_DISC_MISSES[1]
+    return "картка: новий диск, взяли тієї ж висоти — чи новий, невідомо"
+
+
 def rivalry(db: Session, days: int = 30, *, now: Optional[datetime] = None) -> dict[str, Any]:
     """Правила проти вивченого порядку на живих листах: чий диск справді взяли.
 
@@ -281,13 +311,15 @@ def misses(db: Session, days: int = 30, *, now: Optional[datetime] = None) -> di
             why = "перший у картці"
         elif actual in offered:
             why = "другий чи третій у картці"
+        elif not offered and new_disc_verdict(hint, actual, rec.actual_height) == NEW_DISC_HIT:
+            why = NEW_DISC_HIT
         else:
             codes = {_disc_key(name): code for name, code in hint["why_not"].items()}
             why = MISS_WORDS[codes[actual]] if codes.get(actual) in MISS_WORDS else \
                 "не було серед дисків (новий, інший матеріал чи колір)"
         counts[why] += 1
         found = examples.setdefault(why, [])
-        if len(found) < 5 and not why.startswith("перший"):
+        if len(found) < 5 and not why.startswith("перший") and why != NEW_DISC_HIT:
             found.append({"робота": rec.order_id, "лист": rec.email_id, "матеріал": rec.chosen_material,
                           "взяли": rec.actual_disc, "робота_мм": hint.get("thickness")})
     return {"рішень": sum(counts.values()), "причини": dict(counts.most_common()),
@@ -337,14 +369,14 @@ def report(db: Session, days: int = 7, limit: int = 40, *, now: Optional[datetim
             elif actual in offered:
                 d = "взяли інший кандидат"
             elif not offered:
-                d = "картка: новий диск, взяли початий/інший"
+                d = new_disc_verdict(hint, actual, rec.actual_height)
             else:
                 d = "взяли диск поза підказкою"
         disc[d] += 1
         if hint and rec.actual_height:
             height["висота як у підказці" if rec.actual_height in (hint.get("heights") or [])
                    else "висота інша"] += 1
-        if d in ("взяли диск поза підказкою", "картка: новий диск, взяли початий/інший") or m == "оператор змінив":
+        if d in ("взяли диск поза підказкою", *NEW_DISC_MISSES) or m == "оператор змінив":
             misses_by_line[match_key(chosen).split(" ", 1)[0] if chosen else "?"] += 1
             if len(examples) < limit:
                 examples.append({

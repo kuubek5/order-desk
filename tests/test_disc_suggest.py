@@ -1040,3 +1040,36 @@ def test_hipc_and_pmma_discs_never_stand_in_for_each_other(shop):
         assert names == ["pmma16_16-hipc-a2-x54"], text
         assert hipc.new_disc == "новий диск 16 мм HIPC A2"
     assert disc_suggest.want_of("pmma a2").hipc is False
+
+
+def test_emotions_tight_same_height_is_a_spare_even_beside_a_normal_started_disc(tmp_path):
+    """Журнали Sum3D за пів року (29.11.26): Emotions із запасом < 0,5 мм третина
+    цеху ставить у ту саму висоту (13,5 мм на 14). Тоді диск «впритул» — запасним,
+    після звичайного початого, з попередженням; першим лишається звичайний."""
+    root = tmp_path / "discs"
+    disc_suggest._scan_cache.clear()
+    _disc(root, "zr", 14, "zr14_14-Emotions-A3-x374", USED)
+    _disc(root, "zr", 16, "zr16_16-Emotions-A3-x533", USED)
+    atts = _letter_of(tmp_path, 11.14)  # ≈13,9 мм: до 14 запас 0,1
+    hint = disc_suggest.suggest("emo a3", atts, str(root))
+    assert hint.heights == [16]
+    assert _names(hint) == ["zr16_16-Emotions-A3-x533", "zr14_14-Emotions-A3-x374"]
+    assert not hint.best.tight and hint.alts[0].tight
+    from app.routers.deps import templates
+
+    html = templates.get_template("_mail_disc_hint.html").render(hint=hint)
+    assert html.count('data-state="tight"') == 1 and "впритул</b> · запас 0.1 мм" in html
+
+
+@pytest.mark.parametrize("material, line", [("mono a3", "Monolith"), ("800", "800")])
+def test_other_lines_still_hide_tight_beside_a_normal_started_disc(tmp_path, material, line):
+    """Monolith (крок угору) і решта — без змін: ризикований не пропонуємо, коли є
+    початий із нормальним запасом."""
+    root = tmp_path / "discs"
+    disc_suggest._scan_cache.clear()
+    _disc(root, "zr", 14, f"zr14_14-{line}-A3-x01" if line == "Monolith" else "zr14_14-800-x34", USED)
+    for h in (16, 18):
+        _disc(root, "zr", h, f"zr{h}_{h}-{line}-A3-x02" if line == "Monolith" else f"zr{h}_{h}-800-x0{h}", USED)
+    hint = disc_suggest.suggest(material, _letter_of(tmp_path, 11.14), str(root))
+    assert hint.best is not None
+    assert not any(n.startswith("zr14") for n in _names(hint))

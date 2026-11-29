@@ -140,3 +140,47 @@ def test_resolve_actual_takes_disc_from_machine_program_and_report_compares():
     assert report["висота"] == {"висота як у підказці": 1, "висота інша": 1}
     assert {e["робота"] for e in report["приклади"]} == {other.id}
     assert all("клієнт" not in key for e in report["приклади"] for key in e), "імен клієнтів не віддаємо"
+
+
+def _new_disc_hint(pool, heights=(20,)):
+    """Картка радила новий диск: кандидатів немає, `pool` — прочитані диски."""
+    summary = sj.hint_summary(_hint(None, (), heights=heights, thickness=17.2))
+    summary["pool"] = pool
+    return summary
+
+
+@pytest.mark.parametrize("pool, actual, height, verdict", [
+    # Лист 4443 (29.11.26): картка «новий 20», цех відкрив новий 20-x17 — влучання.
+    ([{"d": "zr20_20-Monolith-A1-x17", "h": 20, "s": False}], "20-monolith-a1-x17", 20, sj.NEW_DISC_HIT),
+    ([{"d": "zr20_20-Monolith-A1-x16", "h": 20, "s": True}], "20-monolith-a1-x16", 20,
+     "картка: новий диск, взяли початий"),
+    ([], "25-monolith-a1-x03", 25, "картка: новий диск, взяли іншої висоти"),
+    ([], "20-monolith-a1-x18", 20, "картка: новий диск, взяли тієї ж висоти — чи новий, невідомо"),
+])
+def test_new_disc_card_is_judged_by_what_the_card_read(pool, actual, height, verdict):
+    assert sj.new_disc_verdict(_new_disc_hint(pool), actual, height) == verdict
+
+
+def test_card_without_a_height_did_not_advise_a_new_disc():
+    pool = [{"d": "zr20_20-Monolith-A1-x17", "h": 20, "s": False}]
+    verdict = sj.new_disc_verdict(_new_disc_hint(pool, heights=()), "20-monolith-a1-x17", 20)
+    assert verdict == "картка: висоту не визначено" and verdict != sj.NEW_DISC_HIT
+
+
+def test_new_disc_opened_as_advised_is_not_a_miss():
+    engine = _database()
+    with Session(engine, expire_on_commit=False) as db:
+        at = datetime(2026, 11, 25, 10)
+        for order_id, disc, started in ((1, "zr20_20-Monolith-A1-x17", False), (2, "zr20_20-Monolith-A1-x16", True)):
+            hint = _new_disc_hint([{"d": disc, "h": 20, "s": started}])
+            hint["why_not"] = {}
+            db.add(SelectionRecord(created_at=at, order_id=order_id, email_id=order_id, chosen_material="mono a1",
+                                   suggested_material="mono a1", hint_json=json.dumps(hint),
+                                   actual_disc=disc.split("_", 1)[1].lower(), actual_height=20, actual_at=at))
+        db.commit()
+        report = sj.report(db, days=7, now=at + timedelta(days=1))
+        why = sj.misses(db, days=7, now=at + timedelta(days=1))
+    assert report["диск"] == {sj.NEW_DISC_HIT: 1, "картка: новий диск, взяли початий": 1}
+    assert [e["робота"] for e in report["приклади"]] == [2], "влучання не йде в промахи"
+    assert why["причини"][sj.NEW_DISC_HIT] == 1
+    assert all(e["робота"] != 1 for found in why["приклади"].values() for e in found)

@@ -172,6 +172,11 @@ def lines_conflict(wanted: Optional[str], got: Optional[str]) -> bool:
 
 
 STEP_UP_LINES = {"monolith"}
+# Лінії, де диск «впритул» (запас < MARGIN_MM) показується ЗАПАСНИМ навіть поруч
+# зі звичайним початим (власник 29.11.26). Журнали Sum3D за пів року: Emotions із
+# запасом < 0,5 мм ставлять у ту саму висоту в 35 % робіт (13,5 мм на 14), Monolith —
+# в 1 % (там крок угору), тож Monolith сюди не входить.
+TIGHT_SPARE_LINES = {"emotions"}
 # Опак Doceram кодом замість кольору (CLAUDE.md §3: 500 = A1, 800 = A2, 1000 = A3).
 # Це ОКРЕМІ диски: «1000» — це не будь-який A3 (14.11.26: робота «1000» отримала
 # підказку Monolith A3, а цех у всіх чотирьох таких роботах узяв диск «1000»).
@@ -1021,6 +1026,10 @@ def _suggest(want: Want, result: Suggestion, attachments: list[Any], blanks_root
     # Впритул — після безпечних початих і теж перед новим (власник 23.11.26).
     if chooser is None and not any(p.started and p.height <= step for p in accepted):
         accepted = ((step_up() if not flat else []) + tight_fit() + accepted)[:3]
+    elif chooser is None and want.line in TIGHT_SPARE_LINES:
+        # Emotions: «впритул» ще й ЗАПАСНИМ поруч зі звичайним початим — першим
+        # лишається звичайний (журнали Sum3D 29.11.26, див. TIGHT_SPARE_LINES).
+        accepted = (accepted[:2] + tight_fit())[:3]
 
     # Неперевірених не показуємо (власник 18.11.26: «навіщо показувати, що
     # місце не перевірене»). «Місця не знайдено» — лише початий із багатьма
