@@ -1,11 +1,16 @@
 {# Список обладнання зліва. У відповіді панелі їде out-of-band (`oob`), щоб
    підсвітка обраного й лічильники записів не відставали від правки. #}
 <aside id="eqp-list" class="eqp-list" aria-label="Обладнання"{% if oob %} hx-swap-oob="true"{% endif %}>
+    {% if attn %}
+    {# Фільтр — у браузері (equipment.js): список і так увесь на сторінці. #}
+    <button type="button" class="eqp-chip eqp-chip-need" data-eqp-need aria-pressed="false">Потребує ТО <b class="eqp-mono">{{ attn|length }}</b></button>
+    {% endif %}
     {% for g in listing.groups %}
     <div class="eqp-grp"><span>{{ g.title }}</span><span class="eqp-mono">{{ g['items']|length }}</span></div>
     {% for item in g['items'] %}
     {% set st = live.get(item.eq.id) %}
-    <a class="eqp-item{% if eq and eq.id == item.eq.id %} is-on{% endif %}"
+    {% set need = attn.get(item.eq.id) %}
+    <a class="eqp-item{% if eq and eq.id == item.eq.id %} is-on{% endif %}"{% if need %} data-need="{{ need }}"{% endif %}
        href="/equipment/{{ item.eq.id }}"
        hx-get="/equipment/{{ item.eq.id }}/pane?tab={{ tab }}" hx-target="#eqp-pane" hx-swap="innerHTML"
        hx-push-url="/equipment/{{ item.eq.id }}"
@@ -14,6 +19,8 @@
         <span class="eqp-item-n">{{ item.name }}</span>
         <span class="eqp-item-flags">
             {% if item.eq.status != 'working' %}<span class="eqp-tag eqp-warn">{{ statuses[item.eq.status] }}</span>{% endif %}
+            {% if need == 'over' %}<span class="eqp-tag eqp-bad" title="Є прострочений пункт регламенту">ТО прострочено</span>
+            {% elif need == 'soon' %}<span class="eqp-tag eqp-warn" title="Строк пункту регламенту близько">ТО скоро</span>{% endif %}
             {% if item.open %}<span class="eqp-tag eqp-bad" title="Відкриті проблеми">{{ item.open }} відкр.</span>{% endif %}
             <span class="eqp-tag eqp-mute" title="Записів у журналі">{{ item.entries }}</span>
         </span>
@@ -23,7 +30,6 @@
     <p class="eqp-empty">Немає</p>
     {% endfor %}
     {% endfor %}
-
     {% if listing.hidden %}
     <details class="eqp-hidden">
         <summary>Не ведемо облік <span class="eqp-mono">{{ listing.hidden|length }}</span></summary>

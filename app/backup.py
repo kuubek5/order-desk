@@ -51,6 +51,7 @@ from app.models import (
     Comment,
     EmailMessage,
     Equipment,
+    EquipmentRuntimeDay,
     Feedback,
     FeedbackImage,
     FolderMerge,
@@ -60,6 +61,7 @@ from app.models import (
     MachineLinkEvent,
     MachineReading,
     MaintenanceEntry,
+    MaintenancePlan,
     MailFilterCategory,
     MailFilterRule,
     Material,
@@ -164,7 +166,12 @@ _TABLE_MODELS: list[Any] = [
     # Версії запису посилаються лише на СТАРШІ рядки (`supersedes_id`), тож
     # порядок вставки за id тримає зовнішній ключ.
     Equipment,
+    # Регламент (Ф2) — ДО журналу: запис посилається на пункт (`plan_id`).
+    MaintenancePlan,
     MaintenanceEntry,
+    # Денні лічильники з телеметрії: покази живуть 30 днів, тож після переїзду
+    # без цих рядків напрацювання до наступного ТО почалося б із нуля.
+    EquipmentRuntimeDay,
     SyncLog,
     ClientNameAlias,
     ClientSenderMemory,
@@ -258,7 +265,7 @@ _ENCRYPTED_COLUMNS: dict[str, tuple[str, ...]] = {
 # менший за нинішній не тому, що копія часткова, а тому, що тих таблиць тоді
 # ще не було. Число росте разом із `_TABLE_MODELS` — і саме тому воно тут,
 # поруч зі списком, а не зашите в логіку відновлення.
-_NEW_SINCE_FLAG = 13  # equipment, maintenance_entries (01.12.26)
+_NEW_SINCE_FLAG = 15  # + maintenance_plans, equipment_runtime_days (Ф2, 01.12.26)
 
 
 def _row_to_dict(obj: Any) -> dict[str, Any]:

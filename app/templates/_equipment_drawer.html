@@ -19,6 +19,14 @@
                 {% endfor %}
             </div>
         </fieldset>
+        {% if plans %}
+        <label class="eqp-f"><span>Пункт регламенту <em class="eqp-dim">закриває строк пункту</em></span>
+            <select class="eqp-in" name="plan_id">
+                <option value="">— без пункту —</option>
+                {% for p in plans %}<option value="{{ p.id }}"{% if v.plan_id|string == p.id|string %} selected{% endif %}>{{ p.title }}{% if p.state != 'confirmed' %} (чернетка){% endif %}{% if not p.active %} (вимкнено){% endif %}</option>{% endfor %}
+            </select>
+        </label>
+        {% endif %}
         <label class="eqp-f"><span>Коротко</span>
             <input class="eqp-in" name="title" maxlength="200" value="{{ v.title or '' }}" placeholder="Напр. Заміна датчика довжини інструменту" data-eqp-autofocus>
         </label>
@@ -36,8 +44,9 @@
                     <input class="eqp-in eqp-mono" name="downtime_m" inputmode="numeric" value="{{ v.downtime_m or '' }}" aria-label="Простій, хвилин" placeholder="0"><span>хв</span>
                 </div>
             </div>
-            <div class="eqp-f"><span>Напрацювання <em class="eqp-dim">вручну</em></span>
+            <div class="eqp-f"><span>Напрацювання <em class="eqp-dim">{% if v.runtime_auto %}з телеметрії; змінене — «вручну»{% else %}вручну{% endif %}</em></span>
                 <div class="eqp-hm">
+                    <input type="hidden" name="runtime_auto" value="{{ v.runtime_auto or '' }}">
                     <input class="eqp-in eqp-mono" name="runtime_value" inputmode="decimal" value="{{ v.runtime_value or '' }}" aria-label="Напрацювання" placeholder="—">
                     <select class="eqp-in" name="runtime_unit" aria-label="Одиниця">
                         {% for key, label in units.items() %}<option value="{{ key }}"{% if (v.runtime_unit or default_unit) == key %} selected{% endif %}>{{ label }}</option>{% endfor %}

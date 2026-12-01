@@ -35,6 +35,7 @@
             <span class="eqp-sp"></span>
             <span class="eqp-pill eqp-dim" title="Ваш рівень доступу до розділу">{{ levels.get(level, '') }}</span>
         </header>
+        {% include "_equipment_attn.html" %}
         <div class="eqp-body">
             {% include "_equipment_list.html" %}
             <section id="eqp-pane" class="eqp-pane" aria-live="polite">

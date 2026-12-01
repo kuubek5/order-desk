@@ -31,8 +31,27 @@
   // Збережено: сервер шле HX-Trigger `eqp-drawer-close`.
   document.body.addEventListener("eqp-drawer-close", closeDrawer);
 
+  // Фільтр «Потребує ТО»: ховає решту списку. Список приходить заново
+  // out-of-band після кожної дії — стан тримаємо тут і накладаємо знову.
+  var needOnly = false;
+
+  function applyNeed() {
+    var list = document.getElementById("eqp-list");
+    if (!list) return;
+    var chip = list.querySelector("[data-eqp-need]");
+    if (!chip) needOnly = false;
+    list.classList.toggle("is-need", needOnly);
+    if (chip) chip.setAttribute("aria-pressed", needOnly ? "true" : "false");
+  }
+
+  document.body.addEventListener("htmx:afterSettle", applyNeed);
+
   document.addEventListener("click", function (event) {
     if (event.target.closest("[data-eqp-close]")) closeDrawer();
+    if (event.target.closest("[data-eqp-need]")) {
+      needOnly = !needOnly;
+      applyNeed();
+    }
   });
 
   document.addEventListener("keydown", function (event) {

@@ -1,0 +1,19 @@
+{# Банер «Потребує ТО» (Ф2): нагадування лише в CRM — тут і бейдж рейки
+   (рішення власника 01.12.26). Їде out-of-band разом із панеллю, тож
+   «✓ Виконано» прибирає рядок одразу. Порожній — лишається в розмітці
+   прихованим: інакше OOB-свапу нема куди лягти. #}
+<div id="eqp-attn" class="eqp-attn"{% if oob %} hx-swap-oob="true"{% endif %}{% if not attn_rows %} hidden{% endif %} role="status">
+    {% if attn_rows %}
+    <b class="eqp-attn-h">Потребує ТО</b>
+    <ul class="eqp-attn-l">
+        {% for r in attn_rows[:6] %}
+        <li class="eqp-r-{{ r.status.tone }}">
+            <a href="/equipment/{{ r.eq.id }}?tab=plan" hx-get="/equipment/{{ r.eq.id }}/pane?tab=plan" hx-target="#eqp-pane" hx-swap="innerHTML" hx-push-url="/equipment/{{ r.eq.id }}?tab=plan">
+                <b>{{ r.name }}</b> — {{ r.status.plan.title }}: <span class="eqp-mono">{{ r.status.label }}</span>
+            </a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% if attn_rows|length > 6 %}<span class="eqp-dim eqp-small">і ще {{ attn_rows|length - 6 }}</span>{% endif %}
+    {% endif %}
+</div>

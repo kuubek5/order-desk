@@ -930,11 +930,35 @@ def equipment_level(user) -> str:
     return _equipment.level_from_map(user, _cached_global("equipment_access", equipment_access_uncached))
 
 
+def equipment_attention_uncached() -> int:
+    """Скільки обладнання потребує ТО (прострочено або скоро) — бейдж рейки
+    (Ф2; нагадування лише в CRM, рішення власника 01.12.26). Своя сесія."""
+    from app.services import equipment_plan as _plan
+
+    try:
+        db = SessionLocal()
+        try:
+            return len(_plan.attention(db))
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001 — бейдж не варт того, щоб ламати рендер
+        logger.debug("equipment_attention fell back to 0", exc_info=True)
+        return 0
+
+
+def equipment_attention(user) -> int:
+    """Бейдж «Обладнання» — лише тим, хто бачить розділ."""
+    if not equipment_level(user):
+        return 0
+    return _cached_global("equipment_attention", equipment_attention_uncached)
+
+
 def wrong_count() -> int:
     return _cached_global("wrong_count", wrong_count_uncached)
 
 templates.env.globals["closed_sections_titles"] = closed_sections_titles
 templates.env.globals["equipment_level"] = equipment_level
+templates.env.globals["equipment_attention"] = equipment_attention
 templates.env.globals["wrong_count"] = wrong_count
 templates.env.globals["perf_id"] = perf.current_request_id
 templates.env.globals["is_overdue"] = is_overdue

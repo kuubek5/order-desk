@@ -2195,6 +2195,11 @@ class MaintenanceEntry(Base):
     # planned / repair / software / calibration / inspection / incident —
     # слова в `app/services/equipment.py::ENTRY_KINDS`.
     kind: Mapped[str] = mapped_column(String(16))
+    # Пункт регламенту, який цей запис закрив (Ф2, «✓ Виконано»). Відлік до
+    # наступного ТО пункту йде від найсвіжішого живого запису з ним.
+    plan_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("maintenance_plans.id"), nullable=True, index=True
+    )
     title: Mapped[str] = mapped_column(String(200), default="", server_default="")
     description: Mapped[str] = mapped_column(Text, default="", server_default="")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
@@ -2212,3 +2217,71 @@ class MaintenanceEntry(Base):
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
     deleted_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
     delete_reason: Mapped[str] = mapped_column(String(300), default="", server_default="")
+
+
+class MaintenancePlan(Base):
+    """Пункт регламенту ТО обладнання (EQUIPMENT_BRIEF.md §3, §4.3, Ф2).
+
+    Регламентів виробника в цеху немає (рішення власника 01.12.26): стартові
+    пункти дає KuubMill ЯК ЧЕРНЕТКУ (`state="draft"`), адмін розділу править
+    інтервали й підтверджує. Чернетка НЕ нагадує — ні бейджем, ні банером.
+
+    Мірило (`measure`): `days` — календар, `h` — години фрезерування (телеметрія
+    верстата), `cycles` — цикли печі, `layers` — шари SLM. Строк настає за
+    мірилом пункту; відлік — від найсвіжішого живого запису журналу з цим
+    пунктом, а без такого — від `start_on` (або від підтвердження).
+
+    Це налаштування, а не журнал: правиться на місці (хто/коли — у `updated_*`).
+    Прибирається вимкненням (`active=False`), записи журналу з ним лишаються.
+    """
+
+    __tablename__ = "maintenance_plans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    measure: Mapped[str] = mapped_column(String(12), default="days", server_default="days")
+    interval: Mapped[float] = mapped_column(Float)
+    warn_before: Mapped[float] = mapped_column(Float, default=0, server_default="0")
+    instruction: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # draft / confirmed — див. докстрінг.
+    state: Mapped[str] = mapped_column(String(10), default="draft", server_default="draft")
+    active: Mapped[bool] = mapped_column(default=True, server_default="1")
+    start_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    sort_order: Mapped[int] = mapped_column(default=0, server_default="0")
+    confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
+    confirmed_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=datetime.now)
+    created_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
+    updated_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+
+class EquipmentRuntimeDay(Base):
+    """Напрацювання обладнання за день із телеметрії (Ф2, бриф §2 п.7).
+
+    Навіщо окрема таблиця: покази верстатів і печей живуть 30 днів
+    (`MACHINE_READINGS_RETENTION_DAYS`, `furnace.READINGS_RETENTION_DAYS`), а
+    інтервал ТО — сотні годин і місяці. Тому воркер раз на кілька хвилин
+    згортає покази в день (`app/services/equipment_runtime.py`), і саме ці
+    рядки — лічильник. День, старший за вчора, вже не перераховується: його
+    показів після прибирання може не бути, і перерахунок дав би нуль.
+
+    `hours_json` — 24 числа (внесок кожної години), щоб відлік від запису
+    посеред дня не брав увесь день. `known=False` — покази були, але мірила в
+    них немає (верстат без відсотка на екрані): «не знаємо», а не «нуль».
+    """
+
+    __tablename__ = "equipment_runtime_days"
+    __table_args__ = (
+        UniqueConstraint("equipment_id", "day", "unit", name="uq_equipment_runtime_day"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), index=True)
+    day: Mapped[date] = mapped_column(Date)
+    unit: Mapped[str] = mapped_column(String(12))
+    value: Mapped[float] = mapped_column(Float, default=0, server_default="0")
+    hours_json: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    known: Mapped[bool] = mapped_column(default=True, server_default="1")
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=datetime.now)

@@ -1,0 +1,118 @@
+{# Вкладка «Регламент ТО» (Ф2). Смужка до строку: ок / скоро / прострочено.
+   Чернетка видна, але не нагадує, доки адмін не підтвердить (рішення власника).
+   «✓ Виконано» — один клік = запис у журнал; деталі дописуються «Змінити». #}
+{% macro plan_fields(p, measure_names, measures) %}
+<label class="eqp-f"><span>Пункт</span>
+    <input class="eqp-in" name="title" required maxlength="200" value="{{ p.title if p else '' }}" placeholder="Напр. Чистка робочої камери">
+</label>
+<div class="eqp-row2">
+    <label class="eqp-f"><span>Мірило</span>
+        <select class="eqp-in" name="measure">
+            {% for key, label in measure_names.items() %}<option value="{{ key }}"{% if p and p.measure == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+    </label>
+    <label class="eqp-f"><span>Відлік від <em class="eqp-dim">якщо не було запису</em></span>
+        <input class="eqp-in eqp-mono" type="date" name="start_on" value="{{ p.start_on.isoformat() if p and p.start_on else '' }}">
+    </label>
+</div>
+<div class="eqp-row2">
+    <label class="eqp-f"><span>Кожні</span>
+        <input class="eqp-in eqp-mono" name="interval" inputmode="decimal" required value="{{ '%g'|format(p.interval) if p else '' }}" placeholder="30">
+    </label>
+    <label class="eqp-f"><span>Попередити за</span>
+        <input class="eqp-in eqp-mono" name="warn_before" inputmode="decimal" value="{{ '%g'|format(p.warn_before) if p else '' }}" placeholder="0">
+    </label>
+</div>
+<label class="eqp-f"><span>Інструкція <em class="eqp-dim">необов'язково</em></span>
+    <textarea class="eqp-in" name="instruction" rows="2" maxlength="4000">{{ p.instruction if p else '' }}</textarea>
+</label>
+{% endmacro %}
+<div class="eqp-cols eqp-cols-1">
+    <section class="eqp-card eqp-sec">
+        <h3>Регламент ТО <small>строк за мірилом пункту: календар{% if counter %} або {{ measures[counter.unit] }} з телеметрії{% endif %}</small></h3>
+        {% if plan_drafts %}
+        <div class="eqp-note eqp-note-draft">
+            <b>{{ plan_drafts }} пункт(ів) — чернетка.</b> Стартові пункти KuubMill склав сам, регламенту виробника немає. Поправте інтервали; поки чернетку не підтверджено, вона не нагадує.
+            {% if can_admin %}<button type="button" class="eqp-btn eqp-sm" hx-post="/equipment/{{ eq.id }}/plans/confirm-all" hx-target="#eqp-pane" hx-swap="innerHTML">Підтвердити всі</button>{% endif %}
+        </div>
+        {% endif %}
+        {% for s in plan_items %}
+        {% set p = s.plan %}
+        <div class="eqp-reg eqp-r-{{ s.tone }}">
+            <div class="eqp-reg-m">
+                <div class="eqp-reg-t">{{ p.title }}{% if s.tone == 'draft' %} <span class="eqp-tag eqp-mute">чернетка</span>{% endif %}</div>
+                <div class="eqp-reg-i">кожні {{ '%g'|format(p.interval) }} {{ measures.get(p.measure, '') }}
+                    · {% if s.done %}востаннє {{ (s.done.ended_at or s.done.started_at).strftime('%d.%m.%Y') }}{% set who = performer_name(s.done) %}{% if who %} · {{ who }}{% endif %}{% else %}відлік від {{ s.anchor.strftime('%d.%m.%Y') }}{% endif %}</div>
+                {% if p.instruction %}<details class="eqp-reg-ins"><summary>Інструкція</summary><p>{{ p.instruction }}</p></details>{% endif %}
+            </div>
+            <div class="eqp-reg-due">
+                <div class="eqp-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (s.ratio * 100)|round|int }}" aria-label="Скільки минуло до строку"><i style="width:{{ (s.ratio * 100)|round(1) }}%"></i></div>
+                <div class="eqp-due eqp-mono">{{ s.label }}</div>
+            </div>
+            <div class="eqp-reg-a">
+                {% if can_write %}
+                <button type="button" class="eqp-btn eqp-sm" hx-post="/equipment/plans/{{ p.id }}/done" hx-target="#eqp-pane" hx-swap="innerHTML" data-kload="self" title="Записати в журнал «Планове ТО» зараз">✓ Виконано</button>
+                {% endif %}
+                {% if can_admin %}
+                {% if s.tone == 'draft' %}<button type="button" class="eqp-btn eqp-sm eqp-ghost" hx-post="/equipment/plans/{{ p.id }}/confirm" hx-target="#eqp-pane" hx-swap="innerHTML">Підтвердити</button>{% endif %}
+                <details class="eqp-reg-ed">
+                    <summary class="eqp-btn eqp-sm eqp-ghost">Змінити</summary>
+                    <form class="eqp-form eqp-reg-form" hx-post="/equipment/plans/{{ p.id }}" hx-target="#eqp-pane" hx-swap="innerHTML">
+                        {{ plan_fields(p, measure_names, measures) }}
+                        <div class="eqp-drawer-foot">
+                            <button type="button" class="eqp-btn eqp-sm eqp-danger" hx-post="/equipment/plans/{{ p.id }}/active" hx-vals='{"active": "off"}' hx-target="#eqp-pane" hx-swap="innerHTML">Вимкнути пункт</button>
+                            <span class="eqp-sp"></span>
+                            <button type="submit" class="eqp-btn eqp-sm">Зберегти</button>
+                        </div>
+                    </form>
+                </details>
+                {% endif %}
+            </div>
+        </div>
+        {% else %}
+        <div class="eqp-empty">
+            Регламенту ще немає.
+            {% if can_admin %}Почніть зі стартових пунктів для «{{ kinds[eq.kind][1] }}» — вони ляжуть чернеткою, інтервали поправите.{% else %}Його складає адмін розділу.{% endif %}
+        </div>
+        {% if can_admin %}
+        <button type="button" class="eqp-btn eqp-sm" hx-post="/equipment/{{ eq.id }}/plans/starters" hx-target="#eqp-pane" hx-swap="innerHTML">Додати стартові пункти (чернетка)</button>
+        {% endif %}
+        {% endfor %}
+
+        {% if can_admin %}
+        <details class="eqp-add eqp-reg-new">
+            <summary>＋ Пункт</summary>
+            <form class="eqp-form eqp-reg-form" hx-post="/equipment/{{ eq.id }}/plans" hx-target="#eqp-pane" hx-swap="innerHTML">
+                {{ plan_fields(none, measure_names, measures) }}
+                <div class="eqp-drawer-foot"><button type="submit" class="eqp-btn eqp-sm">Додати</button></div>
+            </form>
+        </details>
+        {% endif %}
+
+        {% if plan_off %}
+        <details class="eqp-hidden">
+            <summary>Вимкнені пункти <span class="eqp-mono">{{ plan_off|length }}</span></summary>
+            {% for p in plan_off %}
+            <div class="eqp-file">
+                <span class="eqp-file-t">{{ p.title }}</span>
+                {% if can_admin %}<button type="button" class="eqp-btn eqp-sm eqp-ghost" hx-post="/equipment/plans/{{ p.id }}/active" hx-vals='{"active": "on"}' hx-target="#eqp-pane" hx-swap="innerHTML">Повернути</button>{% endif %}
+                <span class="eqp-file-i">кожні {{ '%g'|format(p.interval) }} {{ measures.get(p.measure, '') }}</span>
+            </div>
+            {% endfor %}
+        </details>
+        {% endif %}
+    </section>
+
+    <section class="eqp-card eqp-sec">
+        <h3>Лічильник <small>одне джерело — телеметрія</small></h3>
+        {% if counter is none %}
+        <p class="eqp-dim">Телеметрії немає — {{ name }} не підключено до KuubMill. Пункти регламенту рахуються лише за календарем.</p>
+        {% elif not counter.known %}
+        <p class="eqp-dim">Покази є, але {{ measures[counter.unit] }} з них не читаються{% if counter.unit == 'h' %} (на екрані верстата не видно відсотка){% endif %}. Пункти з цим мірилом чекатимуть даних; календарні працюють.</p>
+        {% else %}
+        <div class="eqp-kpi-v eqp-mono">{{ '{:,.0f}'.format(counter.total).replace(',', ' ') }} {{ measures[counter.unit] }}</div>
+        <p class="eqp-dim eqp-small">з {{ counter.since_day.strftime('%d.%m.%Y') }} — відколи KuubMill рахує{% if counter.pace %} · у середньому {{ ('%.1f'|format(counter.pace)).replace('.', ',') if counter.unit == 'h' else '%.0f'|format(counter.pace) }} {{ measures[counter.unit] }}/день за 2 тижні{% endif %}</p>
+        {% endif %}
+        <p class="eqp-note">{% if counter and counter.unit == 'h' %}Години — коли верстат фрезерував (відсоток нижче 100 %).{% elif counter and counter.unit == 'cycles' %}Цикл — кожен запуск спікання (перехід у RUN).{% elif counter and counter.unit == 'layers' %}Шари — приріст номера шару на екрані принтера.{% endif %} Перерва в показах понад 10 хв не рахується. Значення оновлюється раз на 5 хв; підставляється в нові записи журналу.</p>
+    </section>
+</div>

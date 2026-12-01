@@ -341,3 +341,10 @@ POST /equipment/new
 POST /equipment/{eq_id}/entries
 POST /equipment/{eq_id}/export
 POST /equipment/{eq_id}/passport
+POST /equipment/plans/{plan_id}
+POST /equipment/plans/{plan_id}/active
+POST /equipment/plans/{plan_id}/confirm
+POST /equipment/plans/{plan_id}/done
+POST /equipment/{eq_id}/plans
+POST /equipment/{eq_id}/plans/confirm-all
+POST /equipment/{eq_id}/plans/starters

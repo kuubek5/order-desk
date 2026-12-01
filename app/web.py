@@ -1147,6 +1147,29 @@ def _folder_binding_worker(stop_event: Event) -> None:
             return
 
 
+EQUIPMENT_RUNTIME_INITIAL_DELAY_SECONDS = 90.0
+EQUIPMENT_RUNTIME_INTERVAL_SECONDS = 300.0
+
+
+def _equipment_runtime_worker(stop_event: Event) -> None:
+    """Згорнути покази верстатів і печей у денні лічильники ТО (Ф2,
+    `app/services/equipment_runtime.py`). Покази живуть 30 днів, а інтервал
+    ТО — сотні годин, тому рахувати з них «на льоту» не можна. Лише читає
+    покази й пише власну таблицю; до пристроїв не ходить."""
+    from app.services.equipment_runtime import refresh
+
+    if stop_event.wait(EQUIPMENT_RUNTIME_INITIAL_DELAY_SECONDS):
+        return
+    while not stop_event.is_set():
+        try:
+            with SessionLocal() as db:
+                refresh(db)
+        except Exception:  # noqa: BLE001 — лічильник ТО не валить застосунок
+            logger.exception("Лічильники обладнання не оновлено")
+        if stop_event.wait(EQUIPMENT_RUNTIME_INTERVAL_SECONDS):
+            return
+
+
 MAIL_LINKS_INITIAL_DELAY_SECONDS = 45.0
 MAIL_LINKS_INTERVAL_SECONDS = 60.0
 
@@ -1600,6 +1623,7 @@ async def lifespan(_: FastAPI):
         _BackgroundWorker("kuubmill-power-watch", _power_watch_worker),
         _BackgroundWorker("kuubmill-power-schedule", _power_schedule_worker),
         _BackgroundWorker("kuubmill-decisions", _decisions_worker),
+        _BackgroundWorker("kuubmill-equipment-runtime", _equipment_runtime_worker),
     ]
     for w in workers:
         w.start()

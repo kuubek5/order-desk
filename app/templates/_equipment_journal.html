@@ -17,6 +17,7 @@
                 </div>
                 {% if e.description %}<p class="eqp-ev-d">{{ e.description }}</p>{% endif %}
                 <div class="eqp-ev-meta">
+                    {% if e.plan_id and plan_titles.get(e.plan_id) %}<span title="Пункт регламенту">📋 {{ plan_titles[e.plan_id] }}</span>{% endif %}
                     {% if e.performer_id %}<span title="Виконавець">👤 {{ people.get(e.performer_id, '—') }}</span>{% endif %}
                     {% if e.downtime_min is not none %}<span title="Простій">⏱ простій {{ downtime_text(e.downtime_min) }}</span>{% endif %}
                     {% if e.runtime_value is not none %}<span title="Напрацювання на момент запису">⚙ {{ runtime_text(e) }}{% if e.runtime_manual %} · вручну{% endif %}</span>{% endif %}

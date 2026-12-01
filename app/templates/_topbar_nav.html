@@ -177,6 +177,8 @@
         <a href="/equipment" class="rail-nav-item{% if topbar_active == 'equipment' %} is-active{% endif %}"{% if topbar_active == 'equipment' %} aria-current="page"{% endif %}>
             <svg class="rail-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" class="duo"/><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>
             <span class="rail-label">Обладнання</span>
+            {% set _eqn = equipment_attention(user) %}
+            {% if _eqn %}<span class="mail-nav-count tnum" title="Потребує ТО: {{ _eqn }}">{{ _eqn }}</span>{% endif %}
         </a>
         {% endif %}
         {# Невідомі екрани — одразу за обладнанням, бо читають їх саме з печей

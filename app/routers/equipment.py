@@ -1,19 +1,21 @@
-"""Екран «Обладнання» (`/equipment`): паспорти й журнал робіт (етап Ф1).
+"""Екран «Обладнання» (`/equipment`): паспорти, журнал робіт, регламент ТО (Ф1–Ф2).
 
 План і рішення власника — `EQUIPMENT_BRIEF.md` (§11 головний), макет —
 `design/equipment-passport-mock.html`. Домен — `app/services/equipment.py`;
 тут лише HTTP.
 
-Доступ поіменно, три рівні (`equipment.LEVELS`): перегляд — бачить паспорти й
-журнал; записи — додає й править записи (правка = нова версія); адмін — паспорт,
-нове обладнання, видалення записів. Видавати рівні й міняти теку дубля може
+Доступ поіменно, три рівні (`equipment.LEVELS`): перегляд — бачить паспорти,
+журнал і регламент; записи — додає й править записи (правка = нова версія) і
+тисне «✓ Виконано»; адмін — паспорт, нове обладнання, видалення записів,
+регламент (пункти, підтвердження чернеток). Видавати рівні й міняти теку дубля може
 лише адмін KuubMill з довіреної адреси: це керування доступом і запис у
 довільну теку, не облік.
 
 Фрагменти:
   * `#eqp-pane`   — паспорт обраного обладнання (вкладки «Журнал робіт»,
-                    «Паспорт», «Доступ»); у відповідь їде й список `#eqp-list`
-                    out-of-band, щоб підсвітка й лічильники не відставали;
+                    «Регламент ТО», «Паспорт», «Доступ»); у відповідь їдуть
+                    out-of-band список `#eqp-list` і банер `#eqp-attn`, щоб
+                    підсвітка, лічильники й нагадування не відставали;
   * `#eqp-drawer` — бокова панель «Новий запис» / «Змінити запис».
 """
 
@@ -31,7 +33,7 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.machine_portraits import portrait_version
-from app.models import Equipment, MaintenanceEntry, User
+from app.models import Equipment, MaintenanceEntry, MaintenancePlan, User
 from app.routers.deps import (
     clear_global_badge_cache,
     get_current_user,
@@ -42,12 +44,14 @@ from app.routers.deps import (
 )
 from app.routers.section_gate import admin_banner, blocked_response
 from app.services import equipment as eqs
+from app.services import equipment_plan as eqp
+from app.services import equipment_runtime as eqrt
 from app.settings_store import get_setting, set_setting
 
 router = APIRouter()
 
 SECTION = "equipment"
-TABS = ("journal", "passport", "access")
+TABS = ("journal", "plan", "passport", "access")
 
 
 class _Stop(Exception):
@@ -91,6 +95,13 @@ def _kuubmill_admin(request: Request, db: Session, user: User) -> None:
     if getattr(user, "role", None) != eqs.KUUBMILL_ADMIN or not is_trusted_request(request, db):
         raise _Stop(Response(status_code=403, headers=_toast_headers(
             "Це може лише адміністратор KuubMill з цього ПК або довіреної адреси.", "error")))
+
+
+def _plan(db: Session, plan_id: int) -> MaintenancePlan:
+    plan = db.get(MaintenancePlan, plan_id)
+    if plan is None:
+        raise _Stop(Response(status_code=404, headers=_toast_headers("Такого пункту немає.", "error")))
+    return plan
 
 
 def _equipment(db: Session, eq_id: int) -> Equipment:
@@ -149,12 +160,16 @@ def _pane_context(request: Request, db: Session, user: User, level: str,
         "entry_states": eqs.ENTRY_STATES,
         "levels": eqs.LEVELS,
         "live": eqs.live_states(db),
+        "attn": eqp.attention(db),
+        "attn_rows": eqp.attention_rows(db),
     }
     if eq is None:
         return ctx
     machines, furnaces = eqs._names(db)
     name = eqs.display_name(eq, machines, furnaces)
     entries = eqs.current_entries(db, eq.id)
+    plan_items = eqp.statuses(db, eq)
+    all_plans = eqp.plans_of(db, eq.id, active=None)
     ctx.update({
         "name": name,
         "machine": machines.get(eq.machine_id) if eq.machine_id else None,
@@ -169,6 +184,15 @@ def _pane_context(request: Request, db: Session, user: User, level: str,
         "downtime_text": eqs.downtime_text,
         "runtime_text": eqs.runtime_text,
         "dup": eqs.duplicate_info(db, eq, name),
+        "plan_items": plan_items,
+        "plan_off": [p for p in all_plans if not p.active],
+        "plan_titles": {p.id: p.title for p in all_plans},
+        "plan_drafts": sum(1 for s in plan_items if s.tone == "draft"),
+        "next_ts": eqp.next_due(plan_items),
+        "counter": eqrt.counter(db, eq),
+        "measures": eqp.MEASURES,
+        "measure_names": eqp.allowed_measures(eq),
+        "performer_name": lambda entry: eqp.performer_name(db, entry),
     })
     if tab == "access":
         ctx["access"] = eqs.access_rows(db)
@@ -191,6 +215,8 @@ def _drawer(request: Request, db: Session, eq: Equipment, *, entry: Optional[Mai
             values: Optional[dict] = None, error: str = "", status_code: int = 200) -> HTMLResponse:
     machines, furnaces = eqs._names(db)
     users = db.scalars(select(User).order_by(User.full_name, User.username)).all()
+    plans = [p for p in eqp.plans_of(db, eq.id, active=None)
+             if p.active or str(p.id) == str((values or {}).get("plan_id") or "")]
     return templates.TemplateResponse(request, "_equipment_drawer.html", {
         "request": request,
         "eq": eq,
@@ -202,6 +228,7 @@ def _drawer(request: Request, db: Session, eq: Equipment, *, entry: Optional[Mai
         "entry_kinds": eqs.ENTRY_KINDS,
         "units": eqs.RUNTIME_UNITS,
         "default_unit": eqs.DEFAULT_UNIT.get(eq.kind, "h"),
+        "plans": plans,
     }, status_code=status_code)
 
 
@@ -217,6 +244,10 @@ def _entry_values(entry: MaintenanceEntry) -> dict:
         "downtime_m": "" if minutes is None else str(minutes % 60),
         "runtime_value": "" if entry.runtime_value is None else f"{entry.runtime_value:g}",
         "runtime_unit": entry.runtime_unit,
+        # Значення від лічильника лишається «не вручну», поки його не змінили.
+        "runtime_auto": ("" if entry.runtime_value is None or entry.runtime_manual
+                         else f"{entry.runtime_value:g}"),
+        "plan_id": entry.plan_id,
         "performer_id": entry.performer_id,
         "parts": eqs.parts_text(eqs.parts_of(entry)),
         "state": entry.state,
@@ -280,14 +311,29 @@ def get_entry_new(request: Request, eq_id: int, db: Session = Depends(get_db)):
     except _Stop as stop:
         return stop.response
     now = datetime.now().replace(second=0, microsecond=0)
-    return _drawer(request, db, eq, values={
+    values: dict = {
         "kind": "planned", "started_at": now.strftime("%Y-%m-%dT%H:%M"),
         "performer_id": user.id, "state": "closed",
-    })
+    }
+    # Напрацювання підставляє лічильник (бриф §4.2); змінене руками стане «вручну».
+    snap = eqrt.snapshot(db, eq, now)
+    if snap is not None:
+        values.update({"runtime_value": f"{snap[0]:g}", "runtime_auto": f"{snap[0]:g}",
+                       "runtime_unit": snap[1]})
+    return _drawer(request, db, eq, values=values)
 
 
 def _form(**fields: str) -> dict[str, str]:
     return {key: (value or "") for key, value in fields.items()}
+
+
+def _checked_input(db: Session, form: dict[str, str], eq: Equipment) -> eqs.EntryInput:
+    data = eqs.entry_input(form, eq)
+    if data.plan_id is not None:
+        plan = db.get(MaintenancePlan, data.plan_id)
+        if plan is None or plan.equipment_id != eq.id:
+            raise eqs.EquipmentError("Пункт регламенту не цього обладнання.")
+    return data
 
 
 @router.post("/equipment/{eq_id}/entries", response_class=HTMLResponse)
@@ -299,6 +345,7 @@ def post_entry_new(
     downtime_h: str = Form(""), downtime_m: str = Form(""),
     runtime_value: str = Form(""), runtime_unit: str = Form(""),
     performer_id: str = Form(""), parts: str = Form(""), state: str = Form("closed"),
+    plan_id: str = Form(""), runtime_auto: str = Form(""),
     db: Session = Depends(get_db),
 ):
     try:
@@ -309,13 +356,15 @@ def post_entry_new(
     form = _form(kind=kind, title=title, description=description, started_at=started_at,
                  ended_at=ended_at, downtime_h=downtime_h, downtime_m=downtime_m,
                  runtime_value=runtime_value, runtime_unit=runtime_unit,
-                 performer_id=performer_id, parts=parts, state=state)
+                 performer_id=performer_id, parts=parts, state=state,
+                 plan_id=plan_id, runtime_auto=runtime_auto)
     try:
-        data = eqs.entry_input(form, eq)
+        data = _checked_input(db, form, eq)
     except eqs.EquipmentError as exc:
         return _drawer(request, db, eq, values=form, error=str(exc))
     eqs.add_entry(db, eq, data, user)
     db.commit()
+    clear_global_badge_cache()
     note, kind_toast = _export_note(db, eq)
     return _pane(request, db, user, level, eq, "journal", headers={
         "HX-Retarget": "#eqp-pane", "HX-Reswap": "innerHTML",
@@ -346,6 +395,7 @@ def post_entry_edit(
     downtime_h: str = Form(""), downtime_m: str = Form(""),
     runtime_value: str = Form(""), runtime_unit: str = Form(""),
     performer_id: str = Form(""), parts: str = Form(""), state: str = Form("closed"),
+    plan_id: str = Form(""), runtime_auto: str = Form(""),
     db: Session = Depends(get_db),
 ):
     try:
@@ -357,11 +407,13 @@ def post_entry_edit(
     form = _form(kind=kind, title=title, description=description, started_at=started_at,
                  ended_at=ended_at, downtime_h=downtime_h, downtime_m=downtime_m,
                  runtime_value=runtime_value, runtime_unit=runtime_unit,
-                 performer_id=performer_id, parts=parts, state=state)
+                 performer_id=performer_id, parts=parts, state=state,
+                 plan_id=plan_id, runtime_auto=runtime_auto)
     try:
-        data = eqs.entry_input(form, eq)
+        data = _checked_input(db, form, eq)
         eqs.edit_entry(db, old, data, user)
         db.commit()
+        clear_global_badge_cache()
     except eqs.EquipmentError as exc:
         db.rollback()
         return _drawer(request, db, eq, entry=old, values=form, error=str(exc))
@@ -391,6 +443,7 @@ def post_entry_delete(request: Request, entry_id: int, reason: str = Form(""), d
     except eqs.EquipmentError as exc:
         return Response(status_code=422, headers=_toast_headers(str(exc), "error"))
     db.commit()
+    clear_global_badge_cache()
     note, kind_toast = _export_note(db, eq)
     return _pane(request, db, user, level, eq, "journal",
                  headers=_toast_headers("Запис позначено видаленим." + note, kind_toast))
@@ -480,6 +533,142 @@ def post_equipment_new(request: Request, kind: str = Form(""), name: str = Form(
     db.commit()
     request.session["toast_flash"] = {"message": f"Додано «{eq.name}». Заповніть паспорт.", "kind": "success"}
     return RedirectResponse(f"/equipment/{eq.id}?tab=passport", status_code=303)
+
+
+# ── Регламент ТО (Ф2) ───────────────────────────────────────────────────────
+
+
+def _plan_pane(request: Request, db: Session, user: User, level: str, eq: Equipment,
+               message: str, kind: str = "success") -> HTMLResponse:
+    # Бейдж рейки й банер мусять одразу побачити зміну строків.
+    clear_global_badge_cache()
+    return _pane(request, db, user, level, eq, "plan", headers=_toast_headers(message, kind))
+
+
+def _plan_form(title: str, measure: str, interval: str, warn_before: str,
+               instruction: str, start_on: str) -> dict[str, str]:
+    return _form(title=title, measure=measure, interval=interval, warn_before=warn_before,
+                 instruction=instruction, start_on=start_on)
+
+
+@router.post("/equipment/{eq_id}/plans/starters", response_class=HTMLResponse)
+def post_plan_starters(request: Request, eq_id: int, db: Session = Depends(get_db)):
+    """Стартові пункти на тип обладнання — ЧЕРНЕТКОЮ (власник 01.12.26)."""
+    try:
+        user, level = _gate(request, db, eqs.ADMIN)
+        eq = _equipment(db, eq_id)
+    except _Stop as stop:
+        return stop.response
+    added = eqp.add_starters(db, eq, user)
+    db.commit()
+    if not added:
+        return _plan_pane(request, db, user, level, eq, "Пункти вже є — стартові не додаю.", "warning")
+    return _plan_pane(request, db, user, level, eq,
+                      f"Додано {added} пункт(ів) чернеткою. Поправте інтервали й підтвердіть — до того вони не нагадують.")
+
+
+@router.post("/equipment/{eq_id}/plans", response_class=HTMLResponse)
+def post_plan_new(
+    request: Request, eq_id: int,
+    title: str = Form(""), measure: str = Form("days"), interval: str = Form(""),
+    warn_before: str = Form(""), instruction: str = Form(""), start_on: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    try:
+        user, level = _gate(request, db, eqs.ADMIN)
+        eq = _equipment(db, eq_id)
+    except _Stop as stop:
+        return stop.response
+    try:
+        data = eqp.plan_input(_plan_form(title, measure, interval, warn_before, instruction, start_on), eq)
+    except eqp.PlanError as exc:
+        return Response(status_code=422, headers=_toast_headers(str(exc), "error"))
+    eqp.create_plan(db, eq, data, user)
+    db.commit()
+    return _plan_pane(request, db, user, level, eq, f"Пункт «{data['title']}» додано.")
+
+
+@router.post("/equipment/{eq_id}/plans/confirm-all", response_class=HTMLResponse)
+def post_plan_confirm_all(request: Request, eq_id: int, db: Session = Depends(get_db)):
+    try:
+        user, level = _gate(request, db, eqs.ADMIN)
+        eq = _equipment(db, eq_id)
+    except _Stop as stop:
+        return stop.response
+    count = sum(1 for plan in eqp.plans_of(db, eq.id) if eqp.confirm(plan, user))
+    db.commit()
+    return _plan_pane(request, db, user, level, eq, f"Підтверджено пунктів: {count}. Тепер вони нагадують.")
+
+
+@router.post("/equipment/plans/{plan_id}", response_class=HTMLResponse)
+def post_plan_edit(
+    request: Request, plan_id: int,
+    title: str = Form(""), measure: str = Form("days"), interval: str = Form(""),
+    warn_before: str = Form(""), instruction: str = Form(""), start_on: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    try:
+        user, level = _gate(request, db, eqs.ADMIN)
+        plan = _plan(db, plan_id)
+        eq = _equipment(db, plan.equipment_id)
+    except _Stop as stop:
+        return stop.response
+    try:
+        data = eqp.plan_input(_plan_form(title, measure, interval, warn_before, instruction, start_on), eq)
+    except eqp.PlanError as exc:
+        return Response(status_code=422, headers=_toast_headers(str(exc), "error"))
+    eqp.update_plan(db, plan, data, user)
+    db.commit()
+    return _plan_pane(request, db, user, level, eq, f"Пункт «{plan.title}» збережено.")
+
+
+@router.post("/equipment/plans/{plan_id}/confirm", response_class=HTMLResponse)
+def post_plan_confirm(request: Request, plan_id: int, db: Session = Depends(get_db)):
+    try:
+        user, level = _gate(request, db, eqs.ADMIN)
+        plan = _plan(db, plan_id)
+        eq = _equipment(db, plan.equipment_id)
+    except _Stop as stop:
+        return stop.response
+    eqp.confirm(plan, user)
+    db.commit()
+    return _plan_pane(request, db, user, level, eq, f"«{plan.title}» підтверджено — тепер нагадує.")
+
+
+@router.post("/equipment/plans/{plan_id}/active", response_class=HTMLResponse)
+def post_plan_active(request: Request, plan_id: int, active: str = Form(""), db: Session = Depends(get_db)):
+    """Вимкнути / повернути пункт. Слово `on`/`off`, бо порожнє = «поля не було» (§14)."""
+    try:
+        user, level = _gate(request, db, eqs.ADMIN)
+        plan = _plan(db, plan_id)
+        eq = _equipment(db, plan.equipment_id)
+    except _Stop as stop:
+        return stop.response
+    if active not in ("on", "off"):
+        return Response(status_code=422, headers=_toast_headers("Невідома дія.", "error"))
+    eqp.set_active(plan, active == "on", user)
+    db.commit()
+    return _plan_pane(request, db, user, level, eq,
+                      f"«{plan.title}» {'повернуто' if active == 'on' else 'вимкнено'}.")
+
+
+@router.post("/equipment/plans/{plan_id}/done", response_class=HTMLResponse)
+def post_plan_done(request: Request, plan_id: int, db: Session = Depends(get_db)):
+    """«✓ Виконано»: один клік = готовий запис журналу (бриф §4.2)."""
+    try:
+        user, level = _gate(request, db, eqs.WRITE)
+        plan = _plan(db, plan_id)
+        eq = _equipment(db, plan.equipment_id)
+    except _Stop as stop:
+        return stop.response
+    if not plan.active:
+        return Response(status_code=409, headers=_toast_headers("Пункт вимкнено.", "error"))
+    entry = eqp.mark_done(db, plan, eq, user)
+    db.commit()
+    note, kind_toast = _export_note(db, eq)
+    return _plan_pane(request, db, user, level, eq,
+                      f"Записано: «{plan.title}» (запис №{entry.root_id}). Деталі — у журналі, «Змінити»." + note,
+                      kind_toast)
 
 
 # ── Доступ і тека дубля (адмін KuubMill) ────────────────────────────────────

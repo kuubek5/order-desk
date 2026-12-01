@@ -41,7 +41,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import DATA_DIR
-from app.models import Equipment, Furnace, Machine, MaintenanceEntry, User
+from app.models import Equipment, Furnace, Machine, MaintenanceEntry, MaintenancePlan, User
 from app.settings_store import get_setting, set_setting
 
 logger = logging.getLogger(__name__)
@@ -64,10 +64,10 @@ ENTRY_KINDS: dict[str, str] = {
     "incident": "Інцидент",
 }
 ENTRY_STATES: dict[str, str] = {"closed": "закрито", "open": "відкрито"}
-# Мірило напрацювання за типом обладнання. У Ф1 значення лише ручне (з
-# позначкою), лічильники з телеметрії — Ф2.
+# Мірило напрацювання за типом обладнання. Знімок підставляє лічильник із
+# телеметрії (`equipment_runtime`, Ф2); введене руками має позначку.
 RUNTIME_UNITS: dict[str, str] = {"h": "год", "cycles": "циклів", "layers": "шарів"}
-DEFAULT_UNIT = {"mill": "h", "furnace": "cycles", "slm": "h"}
+DEFAULT_UNIT = {"mill": "h", "furnace": "cycles", "slm": "layers"}
 
 # ── Доступ ──────────────────────────────────────────────────────────────────
 
@@ -298,6 +298,9 @@ class EntryInput:
     performer_id: Optional[int]
     parts: list[dict] = field(default_factory=list)
     state: str = "closed"
+    plan_id: Optional[int] = None
+    # False — значення підставив лічильник і людина його не міняла.
+    runtime_manual: bool = True
 
 
 _PART_RE = re.compile(r"^(?P<name>.*?)[\s×xх*·:,;-]+(?P<qty>\d+(?:[.,]\d+)?)\s*(?:шт\.?)?$", re.IGNORECASE)
@@ -382,6 +385,11 @@ def entry_input(form: dict[str, str], eq: Equipment, *, now: Optional[datetime] 
     if state not in ENTRY_STATES:
         state = "closed"
     title = (form.get("title") or "").strip()[:200] or ENTRY_KINDS[kind]
+    plan_raw = (form.get("plan_id") or "").strip()
+    # Підставлене лічильником значення повертається з форми прихованим полем:
+    # збіг = людина його не чіпала, позначки «вручну» немає.
+    auto_raw = (form.get("runtime_auto") or "").strip().replace(",", ".").replace(" ", "")
+    manual = runtime is not None and not (auto_raw and auto_raw == runtime_raw)
     return EntryInput(
         kind=kind,
         title=title,
@@ -394,6 +402,8 @@ def entry_input(form: dict[str, str], eq: Equipment, *, now: Optional[datetime] 
         performer_id=int(performer_raw) if performer_raw.isdigit() else None,
         parts=parse_parts(form.get("parts", "")),
         state=state,
+        plan_id=int(plan_raw) if plan_raw.isdigit() else None,
+        runtime_manual=manual,
     )
 
 
@@ -406,7 +416,8 @@ def _apply(entry: MaintenanceEntry, data: EntryInput) -> None:
     entry.downtime_min = data.downtime_min
     entry.runtime_value = data.runtime_value
     entry.runtime_unit = data.runtime_unit
-    entry.runtime_manual = data.runtime_value is not None
+    entry.runtime_manual = data.runtime_value is not None and data.runtime_manual
+    entry.plan_id = data.plan_id
     entry.performer_id = data.performer_id
     entry.parts_json = json.dumps(data.parts, ensure_ascii=False)
     entry.state = data.state
@@ -477,8 +488,8 @@ def runtime_text(entry: MaintenanceEntry) -> str:
 
 
 def kpis(db: Session, equipment_id: int, *, now: Optional[datetime] = None) -> dict:
-    """Показники Ф1 — лише з журналу. Напрацювання з телеметрії — Ф2, тому
-    його тут немає зовсім: порожнє місце чесніше за вигадане число."""
+    """Показники з журналу. Напрацювання й наступне ТО рахує
+    `equipment_runtime` / `equipment_plan` — їх додає роутер."""
     now = now or datetime.now()
     live = [e for e in current_entries(db, equipment_id) if e.deleted_at is None]
     since = now - timedelta(days=30)
@@ -620,6 +631,10 @@ def journal_payload(db: Session, eq: Equipment, name: str) -> dict:
     entries = db.scalars(
         select(MaintenanceEntry).where(MaintenanceEntry.equipment_id == eq.id).order_by(MaintenanceEntry.id)
     ).all()
+    plans = db.scalars(
+        select(MaintenancePlan).where(MaintenancePlan.equipment_id == eq.id).order_by(MaintenancePlan.id)
+    ).all()
+    plan_titles = {p.id: p.title for p in plans}
     return {
         "format": "kuubmill-equipment-journal",
         "version": 1,
@@ -635,6 +650,7 @@ def journal_payload(db: Session, eq: Equipment, name: str) -> dict:
             {
                 "id": e.id, "root_id": e.root_id, "supersedes_id": e.supersedes_id,
                 "kind": e.kind, "title": e.title, "description": e.description,
+                "plan_id": e.plan_id, "plan": plan_titles.get(e.plan_id or 0),
                 "started_at": _iso(e.started_at), "ended_at": _iso(e.ended_at),
                 "downtime_min": e.downtime_min, "runtime_value": e.runtime_value,
                 "runtime_unit": e.runtime_unit, "runtime_manual": e.runtime_manual,
@@ -647,11 +663,21 @@ def journal_payload(db: Session, eq: Equipment, name: str) -> dict:
             }
             for e in entries
         ],
+        # Регламент (Ф2) — щоб відновлений журнал знав, що означав `plan_id`.
+        "plans": [
+            {
+                "id": p.id, "title": p.title, "measure": p.measure, "interval": p.interval,
+                "warn_before": p.warn_before, "instruction": p.instruction, "state": p.state,
+                "active": p.active, "start_on": _iso(p.start_on),
+                "confirmed_at": _iso(p.confirmed_at), "confirmed_by": people.get(p.confirmed_by_id or 0),
+            }
+            for p in plans
+        ],
     }
 
 
 CSV_HEADER = [
-    "№", "Версія", "Початок", "Кінець", "Що робили", "Назва", "Опис", "Простій, хв",
+    "№", "Версія", "Початок", "Кінець", "Що робили", "Назва", "Пункт регламенту", "Опис", "Простій, хв",
     "Напрацювання", "Виконавець", "Запчастини", "Стан", "Записав", "Коли", "Видалено", "Причина видалення",
 ]
 
@@ -660,6 +686,9 @@ def journal_csv(db: Session, eq: Equipment) -> str:
     """Поточні версії для Excel: `;` і BOM — так кирилицю відкриває Excel у
     нашій локалі без майстра імпорту. Замінені версії — лише в journal.json."""
     people = _people(db)
+    plan_titles = dict(db.execute(
+        select(MaintenancePlan.id, MaintenancePlan.title).where(MaintenancePlan.equipment_id == eq.id)
+    ).all())
     version_no: dict[int, int] = {}
     seen: dict[int, int] = {}
     for e in db.scalars(select(MaintenanceEntry).where(MaintenanceEntry.equipment_id == eq.id).order_by(MaintenanceEntry.id)):
@@ -677,6 +706,7 @@ def journal_csv(db: Session, eq: Equipment) -> str:
             e.ended_at.strftime("%d.%m.%Y %H:%M") if e.ended_at else "",
             ENTRY_KINDS.get(e.kind, e.kind),
             e.title,
+            plan_titles.get(e.plan_id or 0, ""),
             e.description,
             "" if e.downtime_min is None else e.downtime_min,
             runtime_text(e) + (" (вручну)" if e.runtime_manual else ""),

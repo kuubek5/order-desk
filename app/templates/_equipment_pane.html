@@ -1,6 +1,6 @@
 {# Паспорт обраного обладнання: шапка, показники, вкладки. Вміст #eqp-pane.
    Список зліва їде разом out-of-band (див. _equipment_list.html). #}
-{% if oob %}{% include "_equipment_list.html" %}{% endif %}
+{% if oob %}{% include "_equipment_list.html" %}{% include "_equipment_attn.html" %}{% endif %}
 {% if not eq %}
 <div class="eqp-card eqp-empty-pane">
     <h2>Обладнання ще немає</h2>
@@ -41,20 +41,30 @@
 </section>
 
 <div class="eqp-kpis">
-    <div class="eqp-card eqp-kpi"><div class="eqp-kpi-l">Записів у журналі</div><div class="eqp-kpi-v eqp-mono">{{ kpi.entries }}</div><div class="eqp-kpi-s">{% if kpi.last %}останній {{ kpi.last.started_at.strftime('%d.%m.%Y') }}{% else %}ще жодного{% endif %}</div></div>
+    <div class="eqp-card eqp-kpi{% if not (counter and counter.known) %} eqp-kpi-later{% endif %}"><div class="eqp-kpi-l">Напрацювання{% if counter %} · {{ measures[counter.unit] }}{% endif %}</div>
+        {% if counter and counter.known %}<div class="eqp-kpi-v eqp-mono">{{ '{:,.0f}'.format(counter.total).replace(',', ' ') }}</div><div class="eqp-kpi-s">з телеметрії з {{ counter.since_day.strftime('%d.%m') }}{% if counter.pace %} · ≈ {{ ('%.1f'|format(counter.pace)).replace('.', ',') if counter.unit == 'h' else '%.0f'|format(counter.pace) }}/день{% endif %}</div>
+        {% elif counter %}<div class="eqp-kpi-v">—</div><div class="eqp-kpi-s">покази є, мірила в них немає</div>
+        {% else %}<div class="eqp-kpi-v">—</div><div class="eqp-kpi-s">без телеметрії · лише календар</div>{% endif %}
+    </div>
+    {% set nx = next_ts %}
+    <div class="eqp-card eqp-kpi{% if nx and nx.tone == 'over' %} eqp-kpi-bad{% elif nx and nx.tone == 'soon' %} eqp-kpi-warn{% elif not nx %} eqp-kpi-later{% endif %}"><div class="eqp-kpi-l">Наступне ТО</div>
+        {% if nx %}<div class="eqp-kpi-v eqp-kpi-vs">{{ nx.label.split(' · ')[0] }}</div><div class="eqp-kpi-s">{{ nx.plan.title }}{% if nx.due and nx.tone != 'over' %} · {{ '≈ ' if nx.due_estimated else '' }}{{ nx.due_text }}{% endif %}</div>
+        {% else %}<div class="eqp-kpi-v">—</div><div class="eqp-kpi-s">{% if plan_drafts %}регламент — чернетка, не підтверджено{% else %}регламенту ще немає{% endif %}</div>{% endif %}
+    </div>
     <div class="eqp-card eqp-kpi"><div class="eqp-kpi-l">Простій за 30 днів</div><div class="eqp-kpi-v">{{ kpi.downtime_30 }}</div><div class="eqp-kpi-s">{{ kpi.repairs_30 }} ремонт(ів) та інцидент(ів)</div></div>
-    <div class="eqp-card eqp-kpi{% if kpi.open %} eqp-kpi-bad{% endif %}"><div class="eqp-kpi-l">Відкриті проблеми</div><div class="eqp-kpi-v eqp-mono">{{ kpi.open }}</div><div class="eqp-kpi-s">записи зі станом «відкрито»</div></div>
-    <div class="eqp-card eqp-kpi eqp-kpi-later"><div class="eqp-kpi-l">Напрацювання й наступне ТО</div><div class="eqp-kpi-v eqp-dim">—</div><div class="eqp-kpi-s">з телеметрії й регламенту — наступний етап</div></div>
+    <div class="eqp-card eqp-kpi{% if kpi.open %} eqp-kpi-bad{% endif %}"><div class="eqp-kpi-l">Відкриті проблеми</div><div class="eqp-kpi-v eqp-mono">{{ kpi.open }}</div><div class="eqp-kpi-s">{% if kpi.last %}останній запис {{ kpi.last.started_at.strftime('%d.%m.%Y') }}{% else %}записів ще немає{% endif %}</div></div>
 </div>
 
 <nav class="eqp-tabs" role="tablist">
-    {% for key, label in [('journal', 'Журнал робіт'), ('passport', 'Паспорт')] + ([('access', 'Доступ')] if is_kuubmill_admin else []) %}
+    {% for key, label in [('journal', 'Журнал робіт'), ('plan', 'Регламент ТО'), ('passport', 'Паспорт')] + ([('access', 'Доступ')] if is_kuubmill_admin else []) %}
     <a role="tab" href="/equipment/{{ eq.id }}?tab={{ key }}" class="{% if tab == key %}is-on{% endif %}" aria-selected="{{ 'true' if tab == key else 'false' }}"
-       hx-get="/equipment/{{ eq.id }}/pane?tab={{ key }}" hx-target="#eqp-pane" hx-swap="innerHTML" hx-push-url="/equipment/{{ eq.id }}?tab={{ key }}">{{ label }}{% if key == 'journal' %}<b>{{ kpi.entries }}</b>{% endif %}</a>
+       hx-get="/equipment/{{ eq.id }}/pane?tab={{ key }}" hx-target="#eqp-pane" hx-swap="innerHTML" hx-push-url="/equipment/{{ eq.id }}?tab={{ key }}">{{ label }}{% if key == 'journal' %}<b>{{ kpi.entries }}</b>{% elif key == 'plan' and plan_items %}<b>{{ plan_items|length }}</b>{% endif %}</a>
     {% endfor %}
 </nav>
 
-{% if tab == 'passport' %}
+{% if tab == 'plan' %}
+{% include "_equipment_plan.html" %}
+{% elif tab == 'passport' %}
 {% include "_equipment_passport.html" %}
 {% elif tab == 'access' %}
 {% include "_equipment_access.html" %}
