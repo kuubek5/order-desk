@@ -227,6 +227,7 @@ class Want:
     shades: frozenset[str]
     code: Optional[str] = None
     hipc: bool = False
+    clear: bool = False
 
     @property
     def multilayer(self) -> bool:
@@ -236,6 +237,8 @@ class Want:
         name = LINES[self.line][0] if self.line else (self.family or "")
         if self.hipc:
             name = "HIPC"
+        if self.clear and not self.shades and not self.code:
+            return f"{name} прозора".strip()
         if self.code:
             return f"{name} {self.code}".strip()
         shade = "/".join(sorted(s.upper() for s in self.shades))
@@ -253,7 +256,23 @@ def want_of(material_text: Optional[str]) -> Want:
     return Want(family=family, line=line,
                 shades=frozenset(_norm(s) for s in found),
                 code=next((c for c in OPAQUE_CODES if c in found), None),
-                hipc=_is_hipc(text))
+                hipc=_is_hipc(text),
+                clear=family == PMMA and any(w in text for w in _CLEAR_WANT_WORDS))
+
+
+# Капа — лише з ПРОЗОРОЇ ПММА, а в поле матеріалу цех пише просто `kappa`
+# (власник 01.12.26). Без кольору картка брала будь-який диск ПММА й радила
+# кольорові (листи 4430, 4496). Прозорі диски в теці CAM: `prozrach`,
+# `pmmaprozrach`, `prozrachn`, `proz`, `pmma-prozr` — спільне `proz`; `pr-x01`
+# (4 диски) неоднозначне, не вгадуємо. Правило в один бік: «pmma» без кольору
+# прозорих не відкидає, як і досі.
+_CLEAR_WANT_WORDS = ("kappa", "капа", "каппа", "prozr", "прозор")
+# Капа — одна суцільна конструкція, а площа основи рахується габаритом X×Y
+# (підкова 60×45 мм — це вже з запасом), тож `PACKING` (проміжки між
+# коронками) для неї не множиться: інакше жоден початий прозорий диск (30–55 %
+# вільного) не доходив до розстановки (лист 4430: треба 4858 мм², на дисках
+# ~2800–3200). Чи влізе насправді — вирішує розстановка, як і для решти.
+_CLEAR_DISC_WORD = "proz"
 
 
 # HIPC — окремий матеріал, хоч диски лежать у теках ПММА й звуться
@@ -288,6 +307,7 @@ class DiscFile:
     shades: frozenset[str]
     code: Optional[str] = None
     hipc: bool = False
+    clear: bool = False
 
     @property
     def key(self) -> str:
@@ -342,6 +362,7 @@ def describe(stem: str, path: Path) -> DiscFile:
         shades=frozenset(_norm(s) for s in material_match.shades(shade_text)),
         code=(parsed.shade or "") if (parsed.shade or "") in OPAQUE_CODES else None,
         hipc=_is_hipc(low),
+        clear=family == PMMA and _CLEAR_DISC_WORD in low,
     )
 
 
@@ -375,6 +396,8 @@ def _matches(disc: DiscFile, want: Want) -> bool:
         return False  # опак кодом — лише свої диски, і навпаки
     if want.hipc != disc.hipc:
         return False  # HIPC і ПММА — різні матеріали (власник 22.11.26)
+    if want.clear and not disc.clear:
+        return False  # капа — лише прозора ПММА (власник 01.12.26)
     return disc.height is not None
 
 
@@ -593,8 +616,9 @@ def _used_heights(discs: list[DiscFile], everything: list[DiscFile], active: dic
         if any(alive(d) for d in own):
             out.append(height)
             continue
-        kinds = {(d.family, d.line, d.code, d.hipc) for d in own}
-        if any(d.height == height and (d.family, d.line, d.code, d.hipc) in kinds and alive(d) for d in everything):
+        kinds = {(d.family, d.line, d.code, d.hipc, d.clear) for d in own}
+        if any(d.height == height and (d.family, d.line, d.code, d.hipc, d.clear) in kinds and alive(d)
+               for d in everything):
             out.append(height)
     return out or heights
 
@@ -831,7 +855,7 @@ def _suggest(want: Want, result: Suggestion, attachments: list[Any], blanks_root
             return None
         if need_area is not None:
             free_area = free * math.pi * shape.radius ** 2
-            if free_area < need_area * PACKING:
+            if free_area < need_area * (1.0 if want.clear else PACKING):
                 note(disc.stem, рішення="замало вільної площі")
                 return None
         shapes[disc.stem] = shape
@@ -876,6 +900,12 @@ def _suggest(want: Want, result: Suggestion, attachments: list[Any], blanks_root
     # були в програмах за останні дні, серед них — як і раніше, найповніший.
     picks.sort(key=lambda p: (rank(p.height), not p.started, flat and _key_of(p.name) not in recent,
                               p.free_pct if p.started else (p.height if flat else 100)))
+    if want.clear:
+        # Капа (власник 01.12.26): немає початого 16/18 з місцем, а є 20/25, куди
+        # вона влазить, — спершу вони, і з них ОСТАННІЙ використаний (його легше
+        # знайти), а не найповніший. Новий диск — після початих, як і був.
+        when = {d.stem: touched_at.get(str(d.path), 0.0) for d in fresh}
+        picks.sort(key=lambda p: (not p.started, -when.get(p.name, 0.0) if p.started else p.height))
     # Диск із верстата, вищий БІЛЬШЕ ніж на крок, — після початих потрібної висоти
     # (23.11.26: робота 8,2 мм отримувала першим 25 мм; цех так не ставить). На
     # один крок — як було. У ПММА всі вищі висоти за правилом, її це не зачіпає.

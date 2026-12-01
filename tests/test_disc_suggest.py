@@ -1042,6 +1042,58 @@ def test_hipc_and_pmma_discs_never_stand_in_for_each_other(shop):
     assert disc_suggest.want_of("pmma a2").hipc is False
 
 
+def test_kappa_gets_only_clear_pmma_discs(shop):
+    """Власник 01.12.26: капу фрезерують лише з прозорої ПММА, а в поле матеріалу
+    пишуть просто `kappa`. Без кольору картка брала будь-який диск ПММА й радила
+    кольорові D2/BL3/B2 (листи 4430, 4496 — цех узяв `pmmaprozrach`). Назви
+    прозорих у цеху: prozrach, pmmaprozrach, prozrachn, proz, pmma-prozr."""
+    root, atts = shop
+    _disc(root, "pmma", 16, "pmma16_16-pmmaprozrach-403", [])
+    _disc(root, "pmma", 16, "pmma16_16-proz-x03", [])
+    disc_suggest._scan_cache.clear()
+
+    def offered(material):
+        hint = disc_suggest.suggest(material, atts, str(root))
+        return hint, sorted(p.name for p in ([hint.best] if hint.best else []) + list(hint.alts))
+
+    for text in ("kappa", "Kappa", "капа"):
+        hint, names = offered(text)
+        assert names == ["pmma16_16-pmmaprozrach-403", "pmma16_16-proz-x03"], text
+        assert hint.new_disc == "новий диск 16 мм ПММА прозора"
+    # Колір ПММА прозорих не бере, як і раніше.
+    assert offered("пмма A2")[1] == ["pmma16_16-a2-x200"]
+    assert disc_suggest.describe("pmma20_20-pr-x01", root).clear is False, "«pr» — не вгадуємо"
+
+
+def test_kappa_goes_on_the_last_used_higher_started_disc(tmp_path):
+    """Власник 01.12.26: для капи немає початого 16/18 з місцем, а є 20 і 25, куди
+    вона влазить, — пропонувати їх, і першим ОСТАННІЙ використаний (його легше
+    знайти), а не найповніший; новий диск — після них."""
+    root = tmp_path / "discs"
+    disc_suggest._scan_cache.clear()
+    used = [_square(x, y, 6) for x in (-25, 0, 25) for y in (-25, 0, 25)]
+    _disc(root, "pmma", 16, "pmma16_16-prozrachn-x01", [_square(0, 0, 44, n=48)])  # місця нема
+    _disc(root, "pmma", 20, "pmma20_20-prozrach-873", used[:4])  # повніший, брали давно
+    _disc(root, "pmma", 25, "pmma25_25-pmmaprozrach-404", used[:1])  # брали вчора
+    _disc(root, "pmma", 25, "pmma25_25-pmmaprozrach-405", [])  # новий
+    _disc(root, "pmma", 20, "pmma20_20-B2-x02", [])  # кольоровий — не для капи
+    now = time.time()
+    os.utime(root / "pmma" / "20" / "pmma20_20-prozrach-873.blk", (now - 9 * 86400,) * 2)
+    os.utime(root / "pmma" / "25" / "pmma25_25-pmmaprozrach-404.blk", (now - 86400,) * 2)
+    mail = tmp_path / "mail"
+    mail.mkdir()
+    stl = _stl(mail / "case_kappa_cad.stl", 40, 30, 14.0)
+    atts = [SimpleNamespace(filename=stl.name, saved_path=str(stl))]
+
+    hint = disc_suggest.suggest("kappa", atts, str(root))
+    names = [p.name for p in ([hint.best] if hint.best else []) + list(hint.alts)]
+    assert names[:2] == ["pmma25_25-pmmaprozrach-404", "pmma20_20-prozrach-873"], names
+    assert "pmma16_16-prozrachn-x01" not in names and "pmma20_20-B2-x02" not in names
+    # Звичайна ПММА без кольору — як і раніше, найповніший початий першим.
+    plain = disc_suggest.suggest("пмма", atts, str(root))
+    assert plain.best is not None and plain.best.name == "pmma20_20-prozrach-873"
+
+
 def test_emotions_tight_same_height_is_a_spare_even_beside_a_normal_started_disc(tmp_path):
     """Журнали Sum3D за пів року (29.11.26): Emotions із запасом < 0,5 мм третина
     цеху ставить у ту саму висоту (13,5 мм на 14). Тоді диск «впритул» — запасним,
