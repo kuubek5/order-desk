@@ -1,0 +1,64 @@
+{# Паспорт обраного обладнання: шапка, показники, вкладки. Вміст #eqp-pane.
+   Список зліва їде разом out-of-band (див. _equipment_list.html). #}
+{% if oob %}{% include "_equipment_list.html" %}{% endif %}
+{% if not eq %}
+<div class="eqp-card eqp-empty-pane">
+    <h2>Обладнання ще немає</h2>
+    <p class="eqp-dim">Паспорти верстатів і печей з'являються самі, щойно їх додано в Налаштуваннях → Обладнання. Те, чого в KuubMill немає (Limu), додає адмін розділу кнопкою «Додати обладнання» зліва.</p>
+</div>
+{% else %}
+{% set st = live.get(eq.id) %}
+<section class="eqp-card eqp-hero">
+    <div class="eqp-ph" aria-hidden="true">
+        {% if machine and portrait_v %}
+        <img src="/machines/portrait/{{ machine.id }}.jpg?v={{ portrait_v }}" alt="" loading="lazy">
+        {% else %}
+        <svg width="70" height="62" viewBox="0 0 86 78" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="8" y="6" width="70" height="62" rx="6"/><rect x="16" y="14" width="40" height="34" rx="3"/><circle cx="66" cy="24" r="5"/><path d="M62 38h10M62 44h10M16 58h54"/></svg>
+        {% endif %}
+    </div>
+    <div class="eqp-hero-main">
+        <div class="eqp-dim eqp-small">{{ kinds[eq.kind][1] }}{% if eq.commissioned_on %} · у цеху з {{ eq.commissioned_on.strftime('%m.%Y') }}{% endif %}{% if not eq.tracked %} · <b>не ведемо облік</b>{% endif %}</div>
+        <h2>{{ name }}</h2>
+        <div class="eqp-facts">
+            {% if eq.model %}<span>Модель <b>{{ eq.model }}</b></span>{% endif %}
+            {% if eq.manufacturer %}<span>Виробник <b>{{ eq.manufacturer }}</b></span>{% endif %}
+            {% if eq.serial_no %}<span>S/N <b class="eqp-mono">{{ eq.serial_no }}</b></span>{% endif %}
+            {% if machine %}<span>ПК <b class="eqp-mono">{{ machine.host }}</b></span>{% if machine.agent_version %}<span>Агент <b class="eqp-mono">{{ machine.agent_version }}</b></span>{% endif %}{% endif %}
+            {% if furnace %}<span>Адреса <b class="eqp-mono">{{ furnace.host }}</b></span>{% endif %}
+            {% if eq.warranty_until %}<span>Гарантія до <b class="eqp-mono">{{ eq.warranty_until.strftime('%d.%m.%Y') }}</b></span>{% endif %}
+            {% if eq.location %}<span>Місце <b>{{ eq.location }}</b></span>{% endif %}
+            {% if not (eq.model or eq.serial_no) %}<span class="eqp-dim">паспорт ще не заповнено{% if can_admin %} — вкладка «Паспорт»{% endif %}</span>{% endif %}
+        </div>
+    </div>
+    <div class="eqp-hero-side">
+        {% if st %}<span class="eqp-live eqp-t-{{ st.tone }}"><span class="eqp-dot eqp-t-{{ st.tone }}"></span>{{ st.text }}</span>
+        {% elif not (eq.machine_id or eq.furnace_id) %}<span class="eqp-live eqp-t-none">без телеметрії · за календарем</span>{% endif %}
+        {% if eq.status != 'working' %}<span class="eqp-tag eqp-warn">{{ statuses[eq.status] }}</span>{% endif %}
+        {% if can_write %}
+        <button type="button" class="eqp-btn eqp-main" hx-get="/equipment/{{ eq.id }}/entries/new" hx-target="#eqp-drawer" hx-swap="innerHTML">＋ Запис у журнал</button>
+        {% endif %}
+    </div>
+</section>
+
+<div class="eqp-kpis">
+    <div class="eqp-card eqp-kpi"><div class="eqp-kpi-l">Записів у журналі</div><div class="eqp-kpi-v eqp-mono">{{ kpi.entries }}</div><div class="eqp-kpi-s">{% if kpi.last %}останній {{ kpi.last.started_at.strftime('%d.%m.%Y') }}{% else %}ще жодного{% endif %}</div></div>
+    <div class="eqp-card eqp-kpi"><div class="eqp-kpi-l">Простій за 30 днів</div><div class="eqp-kpi-v">{{ kpi.downtime_30 }}</div><div class="eqp-kpi-s">{{ kpi.repairs_30 }} ремонт(ів) та інцидент(ів)</div></div>
+    <div class="eqp-card eqp-kpi{% if kpi.open %} eqp-kpi-bad{% endif %}"><div class="eqp-kpi-l">Відкриті проблеми</div><div class="eqp-kpi-v eqp-mono">{{ kpi.open }}</div><div class="eqp-kpi-s">записи зі станом «відкрито»</div></div>
+    <div class="eqp-card eqp-kpi eqp-kpi-later"><div class="eqp-kpi-l">Напрацювання й наступне ТО</div><div class="eqp-kpi-v eqp-dim">—</div><div class="eqp-kpi-s">з телеметрії й регламенту — наступний етап</div></div>
+</div>
+
+<nav class="eqp-tabs" role="tablist">
+    {% for key, label in [('journal', 'Журнал робіт'), ('passport', 'Паспорт')] + ([('access', 'Доступ')] if is_kuubmill_admin else []) %}
+    <a role="tab" href="/equipment/{{ eq.id }}?tab={{ key }}" class="{% if tab == key %}is-on{% endif %}" aria-selected="{{ 'true' if tab == key else 'false' }}"
+       hx-get="/equipment/{{ eq.id }}/pane?tab={{ key }}" hx-target="#eqp-pane" hx-swap="innerHTML" hx-push-url="/equipment/{{ eq.id }}?tab={{ key }}">{{ label }}{% if key == 'journal' %}<b>{{ kpi.entries }}</b>{% endif %}</a>
+    {% endfor %}
+</nav>
+
+{% if tab == 'passport' %}
+{% include "_equipment_passport.html" %}
+{% elif tab == 'access' %}
+{% include "_equipment_access.html" %}
+{% else %}
+{% include "_equipment_journal.html" %}
+{% endif %}
+{% endif %}

@@ -1,0 +1,68 @@
+{# Бокова панель «Новий запис» / «Змінити запис». Дата й автор підставляються
+   самі. Помилка вводу повертає цю ж панель із текстом і введеним; успіх —
+   сервер перенаправляє відповідь у #eqp-pane (HX-Retarget) і закриває панель
+   подією `eqp-drawer-close`. #}
+<div class="eqp-drawer-in">
+    <div class="eqp-drawer-h">
+        <h3>{% if entry %}Змінити запис №{{ entry.root_id or entry.id }}{% else %}Новий запис{% endif %} · {{ name }}</h3>
+        <button type="button" class="eqp-x" data-eqp-close aria-label="Закрити">✕</button>
+    </div>
+    <p class="eqp-dim eqp-small">{% if entry %}Збереження створить нову версію; попередня лишиться в історії.{% else %}Дата й виконавець підставлені — змініть, якщо треба.{% endif %}</p>
+    {% if error %}<p class="eqp-err" role="alert">{{ error }}</p>{% endif %}
+    <form class="eqp-form" hx-post="{% if entry %}/equipment/entries/{{ entry.id }}{% else %}/equipment/{{ eq.id }}/entries{% endif %}"
+          hx-target="#eqp-drawer" hx-swap="innerHTML">
+        <fieldset class="eqp-f">
+            <legend>Що робили</legend>
+            <div class="eqp-seg" role="radiogroup">
+                {% for key, label in entry_kinds.items() %}
+                <label><input type="radio" name="kind" value="{{ key }}" {% if (v.kind or 'planned') == key %}checked{% endif %}><span>{{ label }}</span></label>
+                {% endfor %}
+            </div>
+        </fieldset>
+        <label class="eqp-f"><span>Коротко</span>
+            <input class="eqp-in" name="title" maxlength="200" value="{{ v.title or '' }}" placeholder="Напр. Заміна датчика довжини інструменту" data-eqp-autofocus>
+        </label>
+        <label class="eqp-f"><span>Опис</span>
+            <textarea class="eqp-in" name="description" rows="3" maxlength="8000" placeholder="Що зроблено, що помітили…">{{ v.description or '' }}</textarea>
+        </label>
+        <div class="eqp-row2">
+            <label class="eqp-f"><span>Початок</span><input class="eqp-in eqp-mono" type="datetime-local" name="started_at" value="{{ v.started_at or '' }}"></label>
+            <label class="eqp-f"><span>Кінець</span><input class="eqp-in eqp-mono" type="datetime-local" name="ended_at" value="{{ v.ended_at or '' }}"></label>
+        </div>
+        <div class="eqp-row2">
+            <div class="eqp-f"><span>Простій</span>
+                <div class="eqp-hm">
+                    <input class="eqp-in eqp-mono" name="downtime_h" inputmode="numeric" value="{{ v.downtime_h or '' }}" aria-label="Простій, годин" placeholder="0"><span>год</span>
+                    <input class="eqp-in eqp-mono" name="downtime_m" inputmode="numeric" value="{{ v.downtime_m or '' }}" aria-label="Простій, хвилин" placeholder="0"><span>хв</span>
+                </div>
+            </div>
+            <div class="eqp-f"><span>Напрацювання <em class="eqp-dim">вручну</em></span>
+                <div class="eqp-hm">
+                    <input class="eqp-in eqp-mono" name="runtime_value" inputmode="decimal" value="{{ v.runtime_value or '' }}" aria-label="Напрацювання" placeholder="—">
+                    <select class="eqp-in" name="runtime_unit" aria-label="Одиниця">
+                        {% for key, label in units.items() %}<option value="{{ key }}"{% if (v.runtime_unit or default_unit) == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                    </select>
+                </div>
+            </div>
+        </div>
+        <label class="eqp-f"><span>Виконавець</span>
+            <select class="eqp-in" name="performer_id">
+                {% for u in users %}<option value="{{ u.id }}"{% if v.performer_id == u.id %} selected{% endif %}>{{ u.full_name or u.username }}</option>{% endfor %}
+            </select>
+        </label>
+        <label class="eqp-f"><span>Запчастини <em class="eqp-dim">рядок = «назва × кількість»</em></span>
+            <textarea class="eqp-in" name="parts" rows="2" maxlength="3000" placeholder="мастило ISO VG68 × 1">{{ v.parts or '' }}</textarea>
+        </label>
+        <fieldset class="eqp-f">
+            <legend>Стан</legend>
+            <div class="eqp-seg" role="radiogroup">
+                <label><input type="radio" name="state" value="closed" {% if (v.state or 'closed') == 'closed' %}checked{% endif %}><span>Закрито</span></label>
+                <label><input type="radio" name="state" value="open" {% if v.state == 'open' %}checked{% endif %}><span>Відкрито — проблема ще є</span></label>
+            </div>
+        </fieldset>
+        <div class="eqp-drawer-foot">
+            <button type="button" class="eqp-btn" data-eqp-close>Скасувати</button>
+            <button type="submit" class="eqp-btn eqp-main" data-kload="self">Зберегти</button>
+        </div>
+    </form>
+</div>

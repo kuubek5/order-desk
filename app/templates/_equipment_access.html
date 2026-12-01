@@ -1,0 +1,36 @@
+{# Вкладка «Доступ» — лише адмін KuubMill. Рівень видається кожному окремо
+   (рішення власника 01.12.26: «поіменно»). Адміни KuubMill тут не
+   перелічені: у них рівень «адмін» завжди. #}
+<div class="eqp-cols">
+    <section class="eqp-card eqp-sec">
+        <h3>Доступ до розділу <small>адміни KuubMill мають повний доступ завжди</small></h3>
+        {% for p in access %}
+        <form class="eqp-acc" hx-post="/equipment/access" hx-target="#eqp-pane" hx-swap="innerHTML" hx-trigger="change">
+            <input type="hidden" name="user_id" value="{{ p.id }}">
+            <input type="hidden" name="back" value="{{ eq.id }}">
+            <span class="eqp-acc-n">{{ p.name }}</span>
+            <div class="eqp-seg" role="radiogroup" aria-label="Рівень: {{ p.name }}">
+                <label><input type="radio" name="level" value="none" {% if not p.level %}checked{% endif %}><span>Немає</span></label>
+                {% for key, label in levels.items() %}
+                <label><input type="radio" name="level" value="{{ key }}" {% if p.level == key %}checked{% endif %}><span>{{ label }}</span></label>
+                {% endfor %}
+            </div>
+        </form>
+        {% else %}
+        <p class="eqp-empty">Інших користувачів немає.</p>
+        {% endfor %}
+        <p class="eqp-note">Перегляд — паспорти й журнал. Записи — ще й додавати та змінювати записи (правка = нова версія). Адмін — ще й паспорт, нове обладнання й видалення записів.</p>
+    </section>
+
+    <section class="eqp-card eqp-sec">
+        <h3>Тека дубля журналу <small>journal.json і CSV після кожного запису</small></h3>
+        <form class="eqp-form" hx-post="/equipment/dir" hx-target="#eqp-pane" hx-swap="innerHTML">
+            <input type="hidden" name="back" value="{{ eq.id }}">
+            <label class="eqp-f"><span>Шлях (порожньо — типова тека)</span>
+                <input class="eqp-in eqp-mono" name="journal_dir" value="{{ journal_dir }}" placeholder="{{ journal_root_default }}" maxlength="400">
+            </label>
+            <div class="eqp-drawer-foot"><button type="submit" class="eqp-btn" data-kload="self">Перевірити запис і зберегти</button></div>
+        </form>
+        <p class="eqp-note">Шлях зберігається лише після вдалої проби запису. Друга копія на Synology — наступний етап.</p>
+    </section>
+</div>

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{# «Обладнання» — паспорти й журнал робіт (етап Ф1, EQUIPMENT_BRIEF.md;
+   макет design/equipment-passport-mock.html).
+
+   Ліворуч — обладнання групами (Фрезерні / Печі / SLM), праворуч — паспорт
+   обраного з вкладками; бокова панель «Новий запис» відкривається без
+   переходу. Свапаються лише #eqp-pane (разом зі списком out-of-band) і
+   #eqp-drawer. Слухачі — equipment.js, лише на цьому екрані. #}
+
+{% block title %}Обладнання — KuubMill{% endblock %}
+
+{% block extra_head %}
+{% if section_banner %}<link rel="stylesheet" href="/static/css/blocked.css?v={{ static_ver('css/blocked.css') }}">{% endif %}
+<link rel="stylesheet" href="/static/css/equipment.css?v={{ static_ver('css/equipment.css') }}">
+<script src="/static/js/equipment.js?v={{ static_ver('js/equipment.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+{% set topbar_active = 'equipment' %}
+{% include "_topbar_nav.html" %}
+
+<main class="eqp">
+    {% include "_section_admin_banner.html" %}
+    {% if denied %}
+    <section class="eqp-denied" role="alert">
+        <h1>Обладнання</h1>
+        <p>Доступ до цього розділу видається поіменно. Попросіть адміністратора KuubMill відкрити його для вас.</p>
+    </section>
+    {% else %}
+    <div class="eqp-frame">
+        <header class="eqp-bar">
+            <svg class="eqp-bar-ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>
+            <h1>Обладнання</h1>
+            <span class="eqp-pill eqp-mono">{{ listing.total }} в обліку</span>
+            <span class="eqp-sp"></span>
+            <span class="eqp-pill eqp-dim" title="Ваш рівень доступу до розділу">{{ levels.get(level, '') }}</span>
+        </header>
+        <div class="eqp-body">
+            {% include "_equipment_list.html" %}
+            <section id="eqp-pane" class="eqp-pane" aria-live="polite">
+                {% include "_equipment_pane.html" %}
+            </section>
+        </div>
+    </div>
+    {% endif %}
+</main>
+
+{# Бокова панель запису. Вміст приходить із сервера (новий / правка), JS лише
+   відкриває й закриває. Поза #eqp-pane — свап панелі її не зачіпає. #}
+<aside id="eqp-drawer" class="eqp-drawer" hidden aria-label="Запис у журнал"></aside>
+{% endblock %}

@@ -140,6 +140,8 @@ def test_upgrade_from_0003_to_head_is_purely_additive(tmp_path, monkeypatch):
             "furnace_outages",
             # Журнал підбору матеріалу й диска (0107, 22.11.26).
             "selection_records",
+            # Обладнання: паспорт і журнал робіт (0109, 01.12.26).
+            "equipment", "maintenance_entries",
         }
         assert tables_before - tables_after == set()
     finally:

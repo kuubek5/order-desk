@@ -78,6 +78,9 @@ SECTIONS: dict[str, dict[str, str]] = {
     "furnaces": {"title": "Пічки", "path": "/furnaces", "default": OPEN},
     "machines": {"title": "Верстати", "path": "/machines", "default": OPEN},
     "discs": {"title": "Нові диски", "path": "/discs", "default": OPEN},
+    # Обладнання (01.12.26): усередині ще й поіменні рівні доступу
+    # (`app/services/equipment.py`), цей гейт лише «зачинити на роботи».
+    "equipment": {"title": "Обладнання", "path": "/equipment", "default": OPEN},
     "clients": {"title": "Клієнти", "path": "/clients", "default": OPEN},
     "archive": {"title": "Архів", "path": "/archive", "default": OPEN},
     "journal": {"title": "Журнал дій", "path": "/journal", "default": OPEN},

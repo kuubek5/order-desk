@@ -50,6 +50,7 @@ from app.models import (
     ClientSenderMemory,
     Comment,
     EmailMessage,
+    Equipment,
     Feedback,
     FeedbackImage,
     FolderMerge,
@@ -58,6 +59,7 @@ from app.models import (
     Machine,
     MachineLinkEvent,
     MachineReading,
+    MaintenanceEntry,
     MailFilterCategory,
     MailFilterRule,
     Material,
@@ -156,6 +158,13 @@ _TABLE_MODELS: list[Any] = [
     CamBlankOrder,
     CamBlank,
     Machine,
+    # Обладнання (01.12.26, EQUIPMENT_BRIEF.md): паспорт після Machine/Furnace і
+    # User (FK на всі три), журнал — після паспорта. Журнал лише дописується й
+    # впливає на гроші й звітність: переїзд без нього стер би історію ТО.
+    # Версії запису посилаються лише на СТАРШІ рядки (`supersedes_id`), тож
+    # порядок вставки за id тримає зовнішній ключ.
+    Equipment,
+    MaintenanceEntry,
     SyncLog,
     ClientNameAlias,
     ClientSenderMemory,
@@ -249,7 +258,7 @@ _ENCRYPTED_COLUMNS: dict[str, tuple[str, ...]] = {
 # менший за нинішній не тому, що копія часткова, а тому, що тих таблиць тоді
 # ще не було. Число росте разом із `_TABLE_MODELS` — і саме тому воно тут,
 # поруч зі списком, а не зашите в логіку відновлення.
-_NEW_SINCE_FLAG = 11  # selection_records (22.11.26)
+_NEW_SINCE_FLAG = 13  # equipment, maintenance_entries (01.12.26)
 
 
 def _row_to_dict(obj: Any) -> dict[str, Any]:

@@ -2112,3 +2112,103 @@ class MachineMemory(Base):
         DateTime(timezone=False), nullable=True
     )
     saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
+
+
+class Equipment(Base):
+    """Паспорт обладнання цеху (EQUIPMENT_BRIEF.md, етап Ф1, 01.12.26).
+
+    `Machine` і `Furnace` живуть для телеметрії й тут не чіпаються: паспорт —
+    окрема таблиця з посиланням на них. Обладнання без телеметрії (Limu, SLM
+    не підключений до KuubMill) має обидва посилання порожніми й власну назву.
+
+    `kind` — лише mill / furnace / slm (рішення власника 01.12.26: допоміжне
+    не ведемо). SISMA — це `Machine`, тому `slm` теж буває з `machine_id`.
+
+    Назва пов'язаного обладнання береться ЖИВОЮ з `Machine`/`Furnace`
+    (`app/services/equipment.py::display_name`), а `name` тут — назва на момент
+    створення паспорта й єдина назва для обладнання без посилання: друге
+    джерело правди про назву верстата заводити не можна.
+    """
+
+    __tablename__ = "equipment"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(12))
+    machine_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("machines.id"), nullable=True, unique=True
+    )
+    furnace_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("furnaces.id"), nullable=True, unique=True
+    )
+    name: Mapped[str] = mapped_column(String(80))
+    model: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    manufacturer: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    serial_no: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    year: Mapped[Optional[int]] = mapped_column(nullable=True)
+    commissioned_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    warranty_until: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    location: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # working / repair / retired — слова в `app/services/equipment.py::STATUSES`.
+    status: Mapped[str] = mapped_column(String(12), default="working", server_default="working")
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # False — «не ведемо облік» (допоміжна піч, верстат не з цього цеху): паспорт
+    # не зникає, лише йде в згорнуту групу, і автостворення з `machines`/
+    # `furnaces` його не повертає (рядок уже є).
+    tracked: Mapped[bool] = mapped_column(default=True, server_default="1")
+    # Локальний час, як у ActionLog (без server_default — на SQLite там UTC).
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=datetime.now)
+    created_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
+    updated_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+
+class MaintenanceEntry(Base):
+    """Запис журналу робіт обладнання (EQUIPMENT_BRIEF.md §2, §3, Ф1).
+
+    Журнал лише ДОПИСУЄТЬСЯ:
+
+    * правка = НОВИЙ рядок із `supersedes_id` на попередню версію; стара
+      лишається як є і на екрані читається «замінено». Поточна версія — та, на
+      яку ніхто не посилається `supersedes_id` (`equipment.current_entries`);
+    * видалення — позначка `deleted_at` + причина + хто на ПОТОЧНІЙ версії,
+      рядок не зникає;
+    * `root_id` — номер запису, спільний для всіх його версій (= id першої).
+
+    Грошей тут немає (рішення власника): запчастини — назва й кількість,
+    JSON-список `[{"name": ..., "qty": ...}]` у `parts_json`, щоб кожна версія
+    несла свій перелік цілком. Виконавець — оператор KuubMill (`performer_id`),
+    поля «зовнішній сервіс» немає (ТО роблять лише свої).
+
+    Напрацювання на момент запису (`runtime_value` + одиниця) у Ф1 може бути
+    порожнім: лічильники з телеметрії — Ф2. Ручне значення має позначку
+    `runtime_manual` (§2 п.7: одне джерело правди для лічильників).
+    """
+
+    __tablename__ = "maintenance_entries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), index=True)
+    root_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    supersedes_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("maintenance_entries.id"), nullable=True, unique=True
+    )
+    # planned / repair / software / calibration / inspection / incident —
+    # слова в `app/services/equipment.py::ENTRY_KINDS`.
+    kind: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    description: Mapped[str] = mapped_column(Text, default="", server_default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
+    ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
+    downtime_min: Mapped[Optional[int]] = mapped_column(nullable=True)
+    runtime_value: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    runtime_unit: Mapped[str] = mapped_column(String(12), default="", server_default="")
+    runtime_manual: Mapped[bool] = mapped_column(default=False, server_default="0")
+    performer_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    parts_json: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    # open / closed — «відкрито» для проблем, що ще не розв'язані.
+    state: Mapped[str] = mapped_column(String(8), default="closed", server_default="closed")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=datetime.now)
+    created_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
+    deleted_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    delete_reason: Mapped[str] = mapped_column(String(300), default="", server_default="")

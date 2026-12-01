@@ -64,6 +64,12 @@ COMMANDS: list[dict] = [
      "keywords": "machines verstaty фрезери imes icore", "admin": False},
     {"label": "Нові диски", "group": "Цех", "href": "/discs",
      "keywords": "discs dysky заготовки blk склад замовлення фрези cam", "admin": False},
+    # Обладнання видається поіменно (рівні в `services/equipment.py`), а
+    # палітра знає лише роль — тому тут лише адміну; решта, кому відкрито,
+    # бачить пункт у рейці.
+    {"label": "Обладнання", "group": "Цех", "href": "/equipment",
+     "keywords": "equipment obladnannia то ремонт журнал паспорт верстати печі slm",
+     "admin": True},
     {"label": "Невідомі екрани", "group": "Цех", "href": "/screens",
      "keywords": "screens ekrany загадки кадри розпізнавання печі верстати skrynka",
      "admin": True},

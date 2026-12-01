@@ -1,0 +1,72 @@
+{# Вкладка «Журнал робіт»: таймлайн поточних версій записів + дубль журналу.
+   Правка зберігає попередню версію (бриф §2): «Версії» розкриває всю історію. #}
+<div class="eqp-cols">
+    <section class="eqp-card eqp-sec">
+        <h3>Журнал робіт <small>правка зберігає попередню версію запису</small></h3>
+        {% if entries %}
+        <div class="eqp-tl">
+            {% for e in entries %}
+            {% set ver = versions.get(e.id, 1) %}
+            <article class="eqp-ev eqp-k-{{ e.kind }}{% if e.deleted_at %} is-deleted{% endif %}" id="eqp-ev-{{ e.root_id or e.id }}">
+                <div class="eqp-ev-h">
+                    <b>{{ e.title }}</b>
+                    <span class="eqp-k eqp-k-{{ e.kind }}">{{ entry_kinds.get(e.kind, e.kind) }}</span>
+                    {% if e.state == 'open' and not e.deleted_at %}<span class="eqp-tag eqp-bad">відкрито</span>{% endif %}
+                    <span class="eqp-mono eqp-dim">{{ e.started_at.strftime('%d.%m.%Y · %H:%M') }}{% if e.ended_at %} – {{ e.ended_at.strftime('%d.%m %H:%M') }}{% endif %}</span>
+                    {% if e.deleted_at %}<span class="eqp-tag eqp-mute">видалено</span>{% endif %}
+                </div>
+                {% if e.description %}<p class="eqp-ev-d">{{ e.description }}</p>{% endif %}
+                <div class="eqp-ev-meta">
+                    {% if e.performer_id %}<span title="Виконавець">👤 {{ people.get(e.performer_id, '—') }}</span>{% endif %}
+                    {% if e.downtime_min is not none %}<span title="Простій">⏱ простій {{ downtime_text(e.downtime_min) }}</span>{% endif %}
+                    {% if e.runtime_value is not none %}<span title="Напрацювання на момент запису">⚙ {{ runtime_text(e) }}{% if e.runtime_manual %} · вручну{% endif %}</span>{% endif %}
+                    {% for p in parts_of(e) %}<span title="Запчастина">🔩 {{ p.name }} ×{{ p.qty }}</span>{% endfor %}
+                </div>
+                <div class="eqp-ev-foot">
+                    <span class="eqp-dim eqp-small">№{{ e.root_id or e.id }}{% if ver > 1 %} · версія {{ ver }}{% endif %} · записав {{ people.get(e.created_by_id, '—') }} {{ e.created_at.strftime('%d.%m %H:%M') }}</span>
+                    {% if e.deleted_at %}
+                    <span class="eqp-small eqp-bad-ink">видалив {{ people.get(e.deleted_by_id, '—') }} {{ e.deleted_at.strftime('%d.%m %H:%M') }}: {{ e.delete_reason }}</span>
+                    {% endif %}
+                    <span class="eqp-sp"></span>
+                    {% if ver > 1 %}
+                    <button type="button" class="eqp-btn eqp-sm eqp-ghost" hx-get="/equipment/entries/{{ e.id }}/versions"
+                            hx-target="#eqp-ver-{{ e.root_id or e.id }}" hx-swap="innerHTML">Версії</button>
+                    {% endif %}
+                    {% if can_write and not e.deleted_at %}
+                    <button type="button" class="eqp-btn eqp-sm" hx-get="/equipment/entries/{{ e.id }}/edit"
+                            hx-target="#eqp-drawer" hx-swap="innerHTML">Змінити</button>
+                    {% endif %}
+                    {% if can_admin and not e.deleted_at %}
+                    <details class="eqp-del">
+                        <summary class="eqp-btn eqp-sm eqp-ghost">Видалити</summary>
+                        <form class="eqp-del-form" hx-post="/equipment/entries/{{ e.id }}/delete" hx-target="#eqp-pane" hx-swap="innerHTML">
+                            <input class="eqp-in" name="reason" required maxlength="300" placeholder="Причина видалення" aria-label="Причина видалення">
+                            <button class="eqp-btn eqp-sm eqp-danger" type="submit">Позначити видаленим</button>
+                        </form>
+                    </details>
+                    {% endif %}
+                </div>
+                <div id="eqp-ver-{{ e.root_id or e.id }}" class="eqp-ver-slot"></div>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="eqp-empty">Записів ще немає.{% if can_write %} Перший — кнопкою «＋ Запис у журнал».{% endif %}</p>
+        {% endif %}
+    </section>
+
+    <section class="eqp-card eqp-sec">
+        <h3>Дублікат журналу <small>читається без KuubMill</small></h3>
+        {% for f in dup.files %}
+        <div class="eqp-file">
+            <span class="eqp-file-t">{{ f.name }}</span>
+            {% if f.at %}<span class="eqp-tag eqp-ok">є</span>{% else %}<span class="eqp-tag eqp-mute">ще немає</span>{% endif %}
+            <span class="eqp-file-i eqp-mono">{% if f.at %}оновлено {{ f.at.strftime('%d.%m %H:%M') }}{% else %}з'явиться після першого запису{% endif %}</span>
+        </div>
+        {% endfor %}
+        <p class="eqp-note">Тека: <code>{{ dup.folder }}</code><br>Оновлюється після кожного запису. Копія на Synology — наступний етап.</p>
+        {% if can_write %}
+        <button type="button" class="eqp-btn eqp-sm" hx-post="/equipment/{{ eq.id }}/export" hx-target="#eqp-pane" hx-swap="innerHTML">Записати дубль зараз</button>
+        {% endif %}
+    </section>
+</div>

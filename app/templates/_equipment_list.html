@@ -1,0 +1,56 @@
+{# Список обладнання зліва. У відповіді панелі їде out-of-band (`oob`), щоб
+   підсвітка обраного й лічильники записів не відставали від правки. #}
+<aside id="eqp-list" class="eqp-list" aria-label="Обладнання"{% if oob %} hx-swap-oob="true"{% endif %}>
+    {% for g in listing.groups %}
+    <div class="eqp-grp"><span>{{ g.title }}</span><span class="eqp-mono">{{ g['items']|length }}</span></div>
+    {% for item in g['items'] %}
+    {% set st = live.get(item.eq.id) %}
+    <a class="eqp-item{% if eq and eq.id == item.eq.id %} is-on{% endif %}"
+       href="/equipment/{{ item.eq.id }}"
+       hx-get="/equipment/{{ item.eq.id }}/pane?tab={{ tab }}" hx-target="#eqp-pane" hx-swap="innerHTML"
+       hx-push-url="/equipment/{{ item.eq.id }}"
+       {% if eq and eq.id == item.eq.id %}aria-current="page"{% endif %}>
+        <span class="eqp-dot eqp-t-{{ st.tone if st else 'none' }}" title="{{ st.text if st else ('не підключено до KuubMill' if not item.linked else 'стану ще немає') }}"></span>
+        <span class="eqp-item-n">{{ item.name }}</span>
+        <span class="eqp-item-flags">
+            {% if item.eq.status != 'working' %}<span class="eqp-tag eqp-warn">{{ statuses[item.eq.status] }}</span>{% endif %}
+            {% if item.open %}<span class="eqp-tag eqp-bad" title="Відкриті проблеми">{{ item.open }} відкр.</span>{% endif %}
+            <span class="eqp-tag eqp-mute" title="Записів у журналі">{{ item.entries }}</span>
+        </span>
+        <span class="eqp-item-m">{{ item.sub }}{% if not item.linked %} · без телеметрії{% endif %}</span>
+    </a>
+    {% else %}
+    <p class="eqp-empty">Немає</p>
+    {% endfor %}
+    {% endfor %}
+
+    {% if listing.hidden %}
+    <details class="eqp-hidden">
+        <summary>Не ведемо облік <span class="eqp-mono">{{ listing.hidden|length }}</span></summary>
+        {% for item in listing.hidden %}
+        <a class="eqp-item eqp-item-off{% if eq and eq.id == item.eq.id %} is-on{% endif %}"
+           href="/equipment/{{ item.eq.id }}"
+           hx-get="/equipment/{{ item.eq.id }}/pane?tab=passport" hx-target="#eqp-pane" hx-swap="innerHTML"
+           hx-push-url="/equipment/{{ item.eq.id }}?tab=passport">
+            <span class="eqp-dot eqp-t-none"></span>
+            <span class="eqp-item-n">{{ item.name }}</span>
+            <span class="eqp-item-m">{{ kinds[item.eq.kind][1] }}</span>
+        </a>
+        {% endfor %}
+    </details>
+    {% endif %}
+
+    {% if can_admin %}
+    <details class="eqp-add">
+        <summary>＋ Додати обладнання</summary>
+        <p class="eqp-dim eqp-small">Для того, чого немає серед верстатів і печей KuubMill (Limu, піч без підключення).</p>
+        <form method="post" action="/equipment/new" class="eqp-add-form">
+            <select name="kind" class="eqp-in" aria-label="Вид">
+                {% for key, labels in kinds.items() %}<option value="{{ key }}"{% if key == 'slm' %} selected{% endif %}>{{ labels[1] }}</option>{% endfor %}
+            </select>
+            <input class="eqp-in" name="name" required maxlength="80" placeholder="Назва, напр. Limu" aria-label="Назва">
+            <button class="eqp-btn eqp-sm" type="submit">Додати</button>
+        </form>
+    </details>
+    {% endif %}
+</aside>

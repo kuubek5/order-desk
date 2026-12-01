@@ -1,0 +1,13 @@
+{# Усі версії одного запису — від першої до поточної. Лише читання. #}
+<ol class="eqp-vers">
+    {% for v in versions %}
+    <li class="{% if loop.last %}is-current{% else %}is-replaced{% endif %}">
+        <div class="eqp-small"><b>Версія {{ loop.index }}</b>
+            <span class="eqp-dim">· {{ people.get(v.created_by_id, '—') }} {{ v.created_at.strftime('%d.%m.%Y %H:%M') }}{% if not loop.last %} · замінено{% endif %}{% if v.deleted_at %} · видалено: {{ v.delete_reason }}{% endif %}</span>
+        </div>
+        <div class="eqp-small">{{ entry_kinds.get(v.kind, v.kind) }} · {{ v.title }} · {{ v.started_at.strftime('%d.%m.%Y %H:%M') }}{% if v.downtime_min is not none %} · простій {{ downtime_text(v.downtime_min) }}{% endif %}{% if v.runtime_value is not none %} · {{ runtime_text(v) }}{% endif %} · {{ entry_states.get(v.state, v.state) }}</div>
+        {% if v.description %}<div class="eqp-small eqp-dim">{{ v.description }}</div>{% endif %}
+        {% set ps = parts_of(v) %}{% if ps %}<div class="eqp-small eqp-dim">Запчастини: {% for p in ps %}{{ p.name }} ×{{ p.qty }}{% if not loop.last %}; {% endif %}{% endfor %}</div>{% endif %}
+    </li>
+    {% endfor %}
+</ol>

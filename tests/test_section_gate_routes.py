@@ -105,11 +105,18 @@ def _close_everything():
 
 
 def _open_everything():
+    from app.models import User
     from app.routers import deps
+    from app.services import equipment
 
     with deps.SessionLocal() as db:
         for key in sg.SECTIONS:
             sg.set_section_state(db, key, sg.OPEN)
+        # «Обладнання» понад гейт розділу видається ще й поіменно (рішення
+        # власника 01.12.26): відкритий розділ без рівня людини — 403 за
+        # задумом, тож оператору цього тесту видаємо перегляд.
+        operator = db.query(User).filter(User.username == OPERATOR[0]).one()
+        equipment.set_level(db, operator.id, equipment.VIEW)
         db.commit()
 
 

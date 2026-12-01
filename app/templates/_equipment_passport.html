@@ -1,0 +1,38 @@
+{# Вкладка «Паспорт». Править лише рівень «адмін»; решта бачить читанням. #}
+{% set ro = not can_admin %}
+<section class="eqp-card eqp-sec">
+    <h3>Паспорт <small>{% if eq.updated_at %}змінено {{ eq.updated_at.strftime('%d.%m.%Y %H:%M') }} · {{ people.get(eq.updated_by_id, '—') }}{% else %}ще не заповнювали{% endif %}</small></h3>
+    <form class="eqp-form eqp-passport" hx-post="/equipment/{{ eq.id }}/passport" hx-target="#eqp-pane" hx-swap="innerHTML">
+        <div class="eqp-grid">
+            <label class="eqp-f"><span>Назва</span>
+                {% if eq.machine_id or eq.furnace_id %}
+                <input class="eqp-in" value="{{ name }}" disabled title="Назва береться з Налаштувань → Обладнання">
+                {% else %}
+                <input class="eqp-in" name="name" value="{{ eq.name }}" maxlength="80" required {% if ro %}disabled{% endif %}>
+                {% endif %}
+            </label>
+            <label class="eqp-f"><span>Модель</span><input class="eqp-in" name="model" value="{{ eq.model }}" maxlength="120" {% if ro %}disabled{% endif %}></label>
+            <label class="eqp-f"><span>Виробник</span><input class="eqp-in" name="manufacturer" value="{{ eq.manufacturer }}" maxlength="120" {% if ro %}disabled{% endif %}></label>
+            <label class="eqp-f"><span>Серійний номер</span><input class="eqp-in eqp-mono" name="serial_no" value="{{ eq.serial_no }}" maxlength="80" {% if ro %}disabled{% endif %}></label>
+            <label class="eqp-f"><span>Рік випуску</span><input class="eqp-in eqp-mono" name="year" value="{{ eq.year or '' }}" inputmode="numeric" maxlength="4" {% if ro %}disabled{% endif %}></label>
+            <label class="eqp-f"><span>Дата введення</span><input class="eqp-in eqp-mono" type="date" name="commissioned_on" value="{{ eq.commissioned_on.isoformat() if eq.commissioned_on else '' }}" {% if ro %}disabled{% endif %}></label>
+            <label class="eqp-f"><span>Гарантія до</span><input class="eqp-in eqp-mono" type="date" name="warranty_until" value="{{ eq.warranty_until.isoformat() if eq.warranty_until else '' }}" {% if ro %}disabled{% endif %}></label>
+            <label class="eqp-f"><span>Місце</span><input class="eqp-in" name="location" value="{{ eq.location }}" maxlength="120" {% if ro %}disabled{% endif %}></label>
+            <label class="eqp-f"><span>Статус</span>
+                <select class="eqp-in" name="status" {% if ro %}disabled{% endif %}>
+                    {% for key, label in statuses.items() %}<option value="{{ key }}"{% if eq.status == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+            </label>
+            <label class="eqp-f"><span>Облік</span>
+                <select class="eqp-in" name="tracked" {% if ro %}disabled{% endif %}>
+                    <option value="yes"{% if eq.tracked %} selected{% endif %}>Ведемо</option>
+                    <option value="no"{% if not eq.tracked %} selected{% endif %}>Не ведемо (сховати в список «Не ведемо облік»)</option>
+                </select>
+            </label>
+        </div>
+        <label class="eqp-f"><span>Нотатка</span><textarea class="eqp-in" name="note" rows="3" maxlength="4000" {% if ro %}disabled{% endif %}>{{ eq.note }}</textarea></label>
+        {% if can_admin %}
+        <div class="eqp-drawer-foot"><button type="submit" class="eqp-btn eqp-main" data-kload="self">Зберегти паспорт</button></div>
+        {% endif %}
+    </form>
+</section>
