@@ -229,6 +229,33 @@ textarea.eqp-in{resize:vertical}
 .eqp-chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .eqp-list.is-need .eqp-item:not([data-need]),.eqp-list.is-need .eqp-hidden,.eqp-list.is-need .eqp-empty{display:none}
 
+/* ── Файли й копії, сховища (Ф3) ── */
+.eqp-stack{display:flex;flex-direction:column;gap:14px;min-width:0}
+.eqp-fgrp{margin:14px 0 2px}
+.eqp-sec > .eqp-fgrp:first-of-type{margin-top:0}
+.eqp-fl,.eqp-st{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.eqp-fl.is-latest{border-top-color:var(--line-2)}
+.eqp-fl,.eqp-st{grid-template-columns:minmax(0,1fr)}
+.eqp-fl .eqp-fl-a,.eqp-st .eqp-fl-a{justify-content:flex-start}
+.eqp-fl-m,.eqp-st-m{min-width:0}
+.eqp-fl-n{font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.eqp-fl-i{font-size:var(--fs-1);color:var(--ink-3);margin-top:2px;overflow-wrap:anywhere}
+.eqp-fl-r{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px}
+.eqp-fl-a{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+.eqp-st.is-off{opacity:.65}
+.eqp-st .eqp-reg-ed[open]{grid-column:1/-1}
+.eqp-st-form{margin-top:8px;padding:12px;border-radius:9px;background:var(--card-2);border:1px solid var(--line)}
+.eqp-check{display:flex;gap:8px;align-items:center;font-size:var(--fs-1);color:var(--ink-2)}
+.eqp-check em{font-style:normal}
+.eqp-inbox{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.eqp-inbox .eqp-fl-n{flex:1 1 100%}
+.eqp-inbox .eqp-in{width:auto;flex:1 1 150px}
+.eqp-steps{margin:6px 0 0;padding-left:20px;font-size:var(--fs-1);color:var(--ink-2);display:flex;flex-direction:column;gap:4px}
+.eqp-keep{flex-direction:row;align-items:flex-end;gap:8px}
+.eqp-keep .eqp-f{flex:1}
+.eqp-ret{margin:6px 0 10px;padding-left:18px;font-size:var(--fs-1);color:var(--ink-2);display:flex;flex-direction:column;gap:3px;max-height:320px;overflow:auto}
+.eqp-attn-st{flex-basis:100%;color:var(--ink-2)}
+
 @media (max-width:1280px){
   .eqp-cols{grid-template-columns:1fr}
   .eqp-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}

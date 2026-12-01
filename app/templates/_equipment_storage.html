@@ -1,0 +1,114 @@
+{# Вкладка «Сховища» (Ф3; бриф §4.7, §5). Бачить адмін розділу; шляхи сховищ і
+   вхідної теки міняє лише адмін KuubMill з довіреної адреси (`can_paths`) і
+   лише після проби запису. Шлях шари Synology задає власник — вшитих або
+   вгаданих шляхів тут немає. Правило зберігання — лише кнопкою, з переліком. #}
+{% macro storage_form(s=none) %}
+<form class="eqp-form eqp-st-form" hx-post="/equipment/storage" hx-target="#eqp-pane" hx-swap="innerHTML">
+    <input type="hidden" name="storage_id" value="{{ s.id if s else 0 }}">
+    <input type="hidden" name="back" value="{{ eq.id if eq else 0 }}">
+    <div class="eqp-row2">
+        <label class="eqp-f"><span>Назва</span><input class="eqp-in" name="name" required maxlength="80" value="{{ s.name if s else '' }}" placeholder="{{ 'Synology' if s is none else '' }}"></label>
+        <label class="eqp-f"><span>Роль</span>
+            <select class="eqp-in" name="role">{% for key, label in roles.items() %}<option value="{{ key }}"{% if (s.role if s else 'mirror') == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        </label>
+    </div>
+    <label class="eqp-f"><span>Шлях — диск ПК або шара (\\сервер\шара)</span>
+        <input class="eqp-in eqp-mono" name="path" required maxlength="400" value="{{ s.path if s else '' }}">
+    </label>
+    <div class="eqp-drawer-foot"><button type="submit" class="eqp-btn eqp-sm" data-kload="self">Перевірити запис і зберегти</button></div>
+</form>
+{% endmacro %}
+<div class="eqp-cols">
+    <div class="eqp-stack">
+        <section class="eqp-card eqp-sec">
+            <h3>Сховища <small>основне (ПК з KuubMill) + дзеркало (Synology)</small></h3>
+            {% for s in all_storages %}
+            <div class="eqp-st{% if not s.enabled %} is-off{% endif %}">
+                <div class="eqp-st-m">
+                    <b>{{ s.name }}</b> <span class="eqp-tag eqp-mute">{{ roles.get(s.role, s.role) }}</span>
+                    {% if not s.enabled %}<span class="eqp-tag eqp-mute">вимкнено</span>
+                    {% elif s.last_probe_ok %}<span class="eqp-tag eqp-ok">запис працює</span>
+                    {% else %}<span class="eqp-tag eqp-bad">недоступне</span>{% endif %}
+                    <div class="eqp-fl-i eqp-mono">{{ s.path }}</div>
+                    <div class="eqp-fl-i">{% if s.last_probe_at %}перевірено {{ s.last_probe_at.strftime('%d.%m %H:%M') }}{% endif %}{% if s.free_bytes is not none %} · вільно {{ '%.0f'|format(s.free_bytes / 1073741824) }} ГБ{% endif %}{% if s.last_probe_detail and not s.last_probe_ok %} · {{ s.last_probe_detail }}{% endif %}</div>
+                </div>
+                <div class="eqp-fl-a">
+                    <button type="button" class="eqp-btn eqp-sm eqp-ghost" hx-post="/equipment/storage/{{ s.id }}/check" hx-vals='{"back": "{{ eq.id if eq else 0 }}"}' hx-target="#eqp-pane" hx-swap="innerHTML">Перевірити</button>
+                    {% if can_paths %}
+                    <button type="button" class="eqp-btn eqp-sm eqp-ghost" hx-post="/equipment/storage/{{ s.id }}/enabled" hx-vals='{"enabled": "{{ 'off' if s.enabled else 'on' }}", "back": "{{ eq.id if eq else 0 }}"}' hx-target="#eqp-pane" hx-swap="innerHTML">{{ 'Вимкнути' if s.enabled else 'Увімкнути' }}</button>
+                    <details class="eqp-reg-ed"><summary class="eqp-btn eqp-sm eqp-ghost">Змінити</summary>{{ storage_form(s) }}</details>
+                    {% endif %}
+                </div>
+            </div>
+            {% else %}
+            <p class="eqp-empty">Сховищ ще немає.</p>
+            {% endfor %}
+            {% if can_paths %}
+            <details class="eqp-add eqp-reg-new"{% if not all_storages %} open{% endif %}>
+                <summary>＋ Сховище</summary>
+                {{ storage_form() }}
+            </details>
+            <p class="eqp-note">Шлях зберігається лише після вдалої проби запису (KuubMill створює теку <code>KuubMill-Equipment</code> і пробний файл). Доступ до шари — обліковий запис Windows, під яким працює KuubMill; паролів тут немає. Новий шлях — і копії ляжуть туди наново у фоні.</p>
+            {% else %}
+            <p class="eqp-note">Шляхи сховищ змінює лише адміністратор KuubMill з цього ПК або довіреної адреси.</p>
+            {% endif %}
+        </section>
+
+        <section class="eqp-card eqp-sec">
+            <h3>Вхідна тека <small>великі файли — сюди, не через браузер</small></h3>
+            {% if can_paths %}
+            <form class="eqp-form" hx-post="/equipment/inbox-dir" hx-target="#eqp-pane" hx-swap="innerHTML">
+                <input type="hidden" name="back" value="{{ eq.id if eq else 0 }}">
+                <label class="eqp-f"><span>Тека на сервері (порожньо — вимкнено)</span>
+                    <input class="eqp-in eqp-mono" name="inbox_dir" maxlength="400" value="{{ inbox_dir }}">
+                </label>
+                <div class="eqp-drawer-foot"><button type="submit" class="eqp-btn eqp-sm" data-kload="self">Перевірити запис і зберегти</button></div>
+            </form>
+            {% else %}
+            <p class="eqp-dim eqp-mono">{{ inbox_dir or 'не задано' }}</p>
+            {% endif %}
+        </section>
+
+        <section class="eqp-card eqp-sec">
+            <h3>Знімки на Synology <small>захист від шифрувальника</small></h3>
+            <p class="eqp-dim">KuubMill сам пише на NAS, тож вірус на ПК цеху міг би зіпсувати й копію. Від цього захищають лише знімки на самому Synology. Поки їх не ввімкнено, архів від шифрувальника <b>не захищений</b>.</p>
+            <details class="eqp-reg-ins" open>
+                <summary>Як перевірити й увімкнути</summary>
+                <ol class="eqp-steps">
+                    <li>DSM → «Центр пакетів»: чи встановлено <b>Snapshot Replication</b>. Ні — встановити (потрібен том Btrfs).</li>
+                    <li>Snapshot Replication → «Знімки» → обрати спільну теку архіву → «Налаштування» → «Розклад»: щодня, напр. о 02:00.</li>
+                    <li>Там само «Зберігання»: тримати знімки щонайменше 30 днів.</li>
+                    <li>Увімкнути <b>незмінні знімки</b> (immutable snapshots, DSM 7.2+) на 7–14 днів — їх не видалить ніхто, навіть адмін.</li>
+                    <li>Перевірка: у знімках теки з'явився сьогоднішній запис; файл із нього відкривається.</li>
+                    <li>Третій рівень — Hyper Backup на зовнішній диск або в хмару.</li>
+                </ol>
+            </details>
+        </section>
+    </div>
+
+    <section class="eqp-card eqp-sec">
+        <h3>Правило зберігання <small>лише кнопкою — автоматично нічого не прибирається</small></h3>
+        <form class="eqp-form eqp-keep" hx-post="/equipment/retention/keep" hx-target="#eqp-pane" hx-swap="innerHTML">
+            <input type="hidden" name="back" value="{{ eq.id if eq else 0 }}">
+            <label class="eqp-f"><span>Тримати останніх версій кожної категорії</span>
+                <input class="eqp-in eqp-mono" name="keep" inputmode="numeric" value="{{ keep }}" maxlength="3">
+            </label>
+            <button type="submit" class="eqp-btn eqp-sm">Зберегти</button>
+        </form>
+        <p class="eqp-dim eqp-small">Файли «перед оновленням» правило не чіпає ніколи.</p>
+        {% if retention %}
+        <form hx-post="/equipment/retention/apply" hx-target="#eqp-pane" hx-swap="innerHTML">
+            <input type="hidden" name="back" value="{{ eq.id if eq else 0 }}">
+            <p class="eqp-dim">Зникне з УСІХ сховищ ({{ retention|length }}):</p>
+            <ul class="eqp-ret">
+                {% for f in retention %}
+                <li><input type="hidden" name="file_id" value="{{ f.id }}">{{ equipment_names.get(f.equipment_id, '—') }} · {{ categories.get(f.category, f.category) }} · <b>{{ f.name }}</b> <span class="eqp-mono eqp-dim">{{ f.created_at.strftime('%d.%m.%Y') }}</span></li>
+                {% endfor %}
+            </ul>
+            <button type="submit" class="eqp-btn eqp-sm eqp-danger">Прибрати показані версії ({{ retention|length }})</button>
+        </form>
+        {% else %}
+        <p class="eqp-empty">Прибирати нічого: старіших за {{ keep }} версій немає.</p>
+        {% endif %}
+    </section>
+</div>

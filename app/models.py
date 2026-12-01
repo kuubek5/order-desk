@@ -2285,3 +2285,99 @@ class EquipmentRuntimeDay(Base):
     hours_json: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
     known: Mapped[bool] = mapped_column(default=True, server_default="1")
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=datetime.now)
+
+
+class StorageTarget(Base):
+    """Сховище архіву обладнання (EQUIPMENT_BRIEF.md §3, §5, етап Ф3).
+
+    Два місця: основне (ПК з KuubMill) і дзеркало (шара Synology, яку створює
+    власник). Шлях задає лише адмін KuubMill на екрані й лише після проби запису —
+    вшитих чи вгаданих шляхів немає. Паролів тут немає: доступ до шари — обліковий
+    запис Windows, під яким працює KuubMill.
+    """
+
+    __tablename__ = "storage_targets"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    path: Mapped[str] = mapped_column(String(400))
+    # primary / mirror — у кожного файлу одна копія в кожному сховищі.
+    role: Mapped[str] = mapped_column(String(10), default="mirror", server_default="mirror")
+    enabled: Mapped[bool] = mapped_column(default=True, server_default="1")
+    last_probe_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
+    last_probe_ok: Mapped[bool] = mapped_column(default=False, server_default="0")
+    last_probe_detail: Mapped[str] = mapped_column(String(400), default="", server_default="")
+    free_bytes: Mapped[Optional[int]] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=datetime.now)
+    created_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
+    updated_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+
+class EquipmentFile(Base):
+    """Версія файлу в архіві обладнання (§3, §5, Ф3).
+
+    Файл лежить у КОЖНОМУ сховищі за тим самим відносним шляхом `rel_path`
+    (`KuubMill-Equipment/<Група>/<назва>__e<id>/Файли/<Категорія>/<дата — примітка>/<файл>`),
+    тож людина знайде його й без KuubMill. «Захищено» — лише коли sha256 звірено
+    в обох сховищах (`FileReplica`), до того «копіюється».
+
+    `ingest_from` — файл із вхідної теки, який ще треба перенести в основне
+    сховище (великі образи ОС не тягнемо через браузер); після звірки джерело
+    прибирається. `removed_at` — прибрано правилом зберігання за кнопкою адміна.
+    """
+
+    __tablename__ = "equipment_files"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), index=True)
+    category: Mapped[str] = mapped_column(String(20))
+    name: Mapped[str] = mapped_column(String(255))
+    note: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    size: Mapped[Optional[int]] = mapped_column(nullable=True)
+    sha256: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    rel_path: Mapped[str] = mapped_column(String(600))
+    # upload / inbox / agent
+    source: Mapped[str] = mapped_column(String(10), default="upload", server_default="upload")
+    before_update: Mapped[bool] = mapped_column(default=False, server_default="0")
+    ingest_from: Mapped[str] = mapped_column(String(600), default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=datetime.now)
+    created_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    removed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
+    removed_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+
+class FileReplica(Base):
+    """Копія файлу в одному сховищі (§3, Ф3).
+
+    Стани: `ok` — sha256 звірено; `copying` — ще не скопійовано (чекає воркер);
+    `mismatch` — хеш розійшовся; `missing` — файла немає; `unreachable` —
+    сховище недоступне (нічого не «втрачено», копія чекає — бриф §2 п.3).
+    """
+
+    __tablename__ = "file_replicas"
+    __table_args__ = (UniqueConstraint("file_id", "storage_id", name="uq_file_replica"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("equipment_files.id"), index=True)
+    storage_id: Mapped[int] = mapped_column(ForeignKey("storage_targets.id"), index=True)
+    state: Mapped[str] = mapped_column(String(12), default="copying", server_default="copying")
+    checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
+    detail: Mapped[str] = mapped_column(String(400), default="", server_default="")
+    attempts: Mapped[int] = mapped_column(default=0, server_default="0")
+
+
+class EquipmentFileEvent(Base):
+    """Хто що зробив із файлом архіву: додав, скачав, прибрав (§7, Ф3).
+
+    Ліцензії — найчутливіше: кожне скачування мусить лишити слід (бриф §10)."""
+
+    __tablename__ = "equipment_file_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("equipment_files.id"), index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # add / download / remove / verify
+    action: Mapped[str] = mapped_column(String(12))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=datetime.now)
+    detail: Mapped[str] = mapped_column(String(300), default="", server_default="")

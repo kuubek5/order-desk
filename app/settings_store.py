@@ -254,6 +254,10 @@ PREFERENCE_KEYS = {
     # JSON {id: view|write|admin} і тека дубля журналу (порожньо — типова в даних).
     "equipment_access",
     "equipment_journal_dir",
+    # Ф3 (`app/services/equipment_files.py`): вхідна тека для великих файлів
+    # (порожньо — вимкнено) і скільки версій кожної категорії тримає правило.
+    "equipment_inbox_dir",
+    "equipment_keep_versions",
     # Вигляд черги (Робочий процес → «Вигляд черги», 12.11.26): "0" — вимкнено,
     # не задано = увімкнено. Смужка прогресу верстата в рядку і плавні переходи.
     "queue_fx_live",

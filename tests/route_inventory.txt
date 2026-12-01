@@ -348,3 +348,14 @@ POST /equipment/plans/{plan_id}/done
 POST /equipment/{eq_id}/plans
 POST /equipment/{eq_id}/plans/confirm-all
 POST /equipment/{eq_id}/plans/starters
+GET /equipment/files/{file_id}/download
+POST /equipment/files/{file_id}/open
+POST /equipment/files/{file_id}/verify
+POST /equipment/inbox-dir
+POST /equipment/retention/apply
+POST /equipment/retention/keep
+POST /equipment/storage
+POST /equipment/storage/{storage_id}/check
+POST /equipment/storage/{storage_id}/enabled
+POST /equipment/{eq_id}/files
+POST /equipment/{eq_id}/inbox

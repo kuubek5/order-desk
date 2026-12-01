@@ -37,6 +37,22 @@ class MiniClient:
             self._call("POST", path, None, headers, json_body=json.dumps(payload).encode())
         )
 
+    def post_multipart(self, path: str, fields: dict, files: dict, headers: dict | None = None):
+        """POST multipart/form-data: `files` — {поле: (ім'я файлу, байти)}."""
+        boundary = "kmilltestboundary7f3a"
+        crlf = "\r\n"
+        parts: list[bytes] = []
+        for name, value in fields.items():
+            head = f'--{boundary}{crlf}Content-Disposition: form-data; name="{name}"{crlf}{crlf}'
+            parts.append(head.encode() + str(value).encode() + crlf.encode())
+        for name, (filename, content) in files.items():
+            head = (f'--{boundary}{crlf}Content-Disposition: form-data; name="{name}"; filename="{filename}"{crlf}'
+                    f"Content-Type: application/octet-stream{crlf}{crlf}")
+            parts.append(head.encode() + content + crlf.encode())
+        body = b"".join(parts) + f"--{boundary}--{crlf}".encode()
+        return asyncio.run(self._call("POST", path, None, headers, raw_body=(
+            body, f"multipart/form-data; boundary={boundary}")))
+
     def login(self, username: str, password: str):
         return self.post("/login", {"username": username, "password": password})
 
@@ -50,6 +66,7 @@ class MiniClient:
         data: dict | None,
         extra: dict | None = None,
         json_body: bytes | None = None,
+        raw_body: tuple[bytes, str] | None = None,
     ):
         split = urlsplit(path)
         body = b""
@@ -61,7 +78,11 @@ class MiniClient:
         if self.cookies:
             jar = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
             headers.append((b"cookie", jar.encode()))
-        if json_body is not None:
+        if raw_body is not None:
+            body = raw_body[0]
+            headers.append((b"content-type", raw_body[1].encode()))
+            headers.append((b"content-length", str(len(body)).encode()))
+        elif json_body is not None:
             body = json_body
             headers.append((b"content-type", b"application/json"))
             headers.append((b"content-length", str(len(body)).encode()))

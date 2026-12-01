@@ -77,12 +77,17 @@ DIR_KEY = "equipment_journal_dir"
 NONE = ""
 VIEW = "view"
 WRITE = "write"
+# Ф3 (бриф §7): «Файли» — завантажує й качає копії, крім ліцензій; «Ліцензії» —
+# ще й категорію «ліцензії й ключі». Порядок — як у брифі, кожен рівень
+# включає попередні; адмін — усе.
+FILES = "files"
+LICENSES = "licenses"
 ADMIN = "admin"
-LEVELS: dict[str, str] = {VIEW: "Перегляд", WRITE: "Записи", ADMIN: "Адмін"}
-_RANK = {NONE: 0, VIEW: 1, WRITE: 2, ADMIN: 3}
+LEVELS: dict[str, str] = {VIEW: "Перегляд", WRITE: "Записи", FILES: "Файли", LICENSES: "Ліцензії", ADMIN: "Адмін"}
+_RANK = {NONE: 0, VIEW: 1, WRITE: 2, FILES: 3, LICENSES: 4, ADMIN: 5}
 # Слово форми → рівень. «none» — ВЛАСНЕ слово для «немає доступу»: порожнє
 # поле сервер читає як «поля не було» (CLAUDE.md §14).
-LEVEL_WORDS: dict[str, str] = {"none": NONE, VIEW: VIEW, WRITE: WRITE, ADMIN: ADMIN}
+LEVEL_WORDS: dict[str, str] = {"none": NONE, **{key: key for key in LEVELS}}
 
 KUUBMILL_ADMIN = "адмін"
 
@@ -736,27 +741,54 @@ class ExportResult:
     error: str = ""
 
 
+def journal_roots(db: Session) -> list[Path]:
+    """Куди класти дубль журналу: тека дубля (Ф1) і корінь кожного ввімкненого
+    сховища архіву (Ф3, бриф §6: «на ОБОХ сховищах»). Однакові шляхи — один раз."""
+    from app.models import StorageTarget
+
+    roots = [journal_root(db)]
+    for storage in db.scalars(select(StorageTarget).where(StorageTarget.enabled.is_(True)).order_by(StorageTarget.id)):
+        roots.append(Path(storage.path))
+    seen: set[str] = set()
+    out = []
+    for root in roots:
+        key = os.path.normcase(os.path.normpath(str(root)))
+        if key not in seen:
+            seen.add(key)
+            out.append(root)
+    return out
+
+
+def _export_into(db: Session, eq: Equipment, name: str, folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    _write_atomic(folder / "journal.json",
+                  json.dumps(journal_payload(db, eq, name), ensure_ascii=False, indent=2))
+    # Старий CSV від попередньої назви не лишаємо поруч: два «журнали» в
+    # одній теці людина не розрізнить.
+    current_csv = csv_name(name)
+    for stale in folder.glob("Журнал *.csv"):
+        if stale.name != current_csv:
+            stale.unlink(missing_ok=True)
+    _write_atomic(folder / current_csv, journal_csv(db, eq))
+
+
 def export_journal(db: Session, eq: Equipment) -> ExportResult:
-    """Записати `journal.json` і CSV у теку обладнання. Не кидає: збій дубля
-    не має скасовувати запис у базі — його видно в повідомленні й у лозі."""
+    """Записати `journal.json` і CSV у теку обладнання — у теці дубля й у кожному
+    сховищі. Не кидає: збій дубля не має скасовувати запис у базі — його видно
+    в повідомленні й у лозі. Недоступне сховище не заважає записати в інші."""
     machines, furnaces = _names(db)
     name = display_name(eq, machines, furnaces)
-    folder = equipment_dir(journal_root(db), eq, name)
-    try:
-        folder.mkdir(parents=True, exist_ok=True)
-        _write_atomic(folder / "journal.json",
-                      json.dumps(journal_payload(db, eq, name), ensure_ascii=False, indent=2))
-        # Старий CSV від попередньої назви не лишаємо поруч: два «журнали» в
-        # одній теці людина не розрізнить.
-        current_csv = csv_name(name)
-        for stale in folder.glob("Журнал *.csv"):
-            if stale.name != current_csv:
-                stale.unlink(missing_ok=True)
-        _write_atomic(folder / current_csv, journal_csv(db, eq))
-    except OSError as exc:
-        logger.warning("Обладнання: дубль журналу «%s» не записано в %s: %s", name, folder, exc)
-        return ExportResult(ok=False, folder=folder, error=str(exc))
-    return ExportResult(ok=True, folder=folder)
+    folders = [equipment_dir(root, eq, name) for root in journal_roots(db)]
+    errors = []
+    for folder in folders:
+        try:
+            _export_into(db, eq, name, folder)
+        except OSError as exc:
+            logger.warning("Обладнання: дубль журналу «%s» не записано в %s: %s", name, folder, exc)
+            errors.append(f"{folder}: {exc}")
+    if errors:
+        return ExportResult(ok=False, folder=folders[0], error="; ".join(errors))
+    return ExportResult(ok=True, folder=folders[0])
 
 
 def duplicate_info(db: Session, eq: Equipment, name: str) -> dict:

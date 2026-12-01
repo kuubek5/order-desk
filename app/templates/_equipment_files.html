@@ -1,0 +1,92 @@
+{# Вкладка «Файли й копії» (Ф3). Стан у КОЖНОМУ сховищі: «звірено» лише коли
+   sha256 збігся; «захищено» — лише коли звірено в усіх (бриф §2 п.2).
+   Ліцензії видно лише з рівнем «Ліцензії». #}
+{% macro rep_badge(r) %}
+{% if r.state == 'ok' %}<span class="eqp-tag eqp-ok" title="sha256 звірено{% if r.checked_at %} {{ r.checked_at.strftime('%d.%m %H:%M') }}{% endif %}">{{ r.storage.name }} ✓</span>
+{% elif r.state == 'copying' %}<span class="eqp-tag eqp-warn" title="{{ r.detail or 'чекає копіювання' }}">{{ r.storage.name }} ⟳{% if r.progress is not none %} {{ r.progress }} %{% endif %}</span>
+{% elif r.state == 'mismatch' %}<span class="eqp-tag eqp-bad" title="{{ r.detail }}">{{ r.storage.name }} ≠</span>
+{% else %}<span class="eqp-tag eqp-mute" title="{{ r.detail }}">{{ r.storage.name }} · {{ replica_states.get(r.state, r.state) }}</span>{% endif %}
+{% endmacro %}
+{% macro category_select(name='category') %}
+<select class="eqp-in" name="{{ name }}" required aria-label="Категорія">
+    <option value="">— категорія —</option>
+    {% for key, label in categories.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+</select>
+{% endmacro %}
+<div class="eqp-cols">
+    <section class="eqp-card eqp-sec">
+        <h3>Файли й копії <small>захищено — коли sha256 збігся в усіх сховищах</small></h3>
+        {% if not storages %}
+        <p class="eqp-note">Сховищ ще не задано. Їх вписує адмін KuubMill на вкладці «Сховища» (ПК з KuubMill і шара Synology), з пробою запису. До того файли не приймаються.</p>
+        {% endif %}
+        {% for g in file_groups %}
+        <div class="eqp-grp eqp-fgrp"><span>{{ g.title }}</span><span class="eqp-mono">{{ g['items']|length }}</span></div>
+        {% for v in g['items'] %}
+        {% set f = v.file %}
+        <div class="eqp-fl{% if loop.first %} is-latest{% endif %}">
+            <div class="eqp-fl-m">
+                <b class="eqp-fl-n">{{ f.name }}</b>
+                {% if loop.first %}<span class="eqp-tag eqp-mute">остання</span>{% endif %}
+                {% if f.before_update %}<span class="eqp-tag eqp-warn">перед оновленням</span>{% endif %}
+                {% if v.protected %}<span class="eqp-tag eqp-ok">захищено</span>{% elif f.ingest_from %}<span class="eqp-tag eqp-warn">переноситься з вхідної теки</span>{% endif %}
+                <div class="eqp-fl-i eqp-mono">{{ f.created_at.strftime('%d.%m.%Y %H:%M') }}{% if f.size is not none %} · {{ size_text(f.size) }}{% endif %}{% if f.note %} · {{ f.note }}{% endif %} · {{ people.get(f.created_by_id, '—') }}</div>
+                <div class="eqp-fl-r">{% for r in v.replicas %}{{ rep_badge(r) }}{% endfor %}</div>
+            </div>
+            {% if can_files %}
+            <div class="eqp-fl-a">
+                {% if f.sha256 %}<a class="eqp-btn eqp-sm" href="/equipment/files/{{ f.id }}/download" download>Завантажити</a>{% endif %}
+                {% if f.sha256 %}<button type="button" class="eqp-btn eqp-sm eqp-ghost" data-open-folder-url="/equipment/files/{{ f.id }}/open">Відкрити теку</button>{% endif %}
+                <button type="button" class="eqp-btn eqp-sm eqp-ghost" hx-post="/equipment/files/{{ f.id }}/verify" hx-target="#eqp-pane" hx-swap="innerHTML">Перевірити зараз</button>
+            </div>
+            {% endif %}
+        </div>
+        {% endfor %}
+        {% else %}
+        <p class="eqp-empty">Файлів ще немає.</p>
+        {% endfor %}
+    </section>
+
+    {% if can_files %}
+    <div class="eqp-stack">
+        <section class="eqp-card eqp-sec">
+            <h3>Додати файл <small>до {{ max_upload_gb }} ГБ через браузер</small></h3>
+            {% if storages %}
+            <form class="eqp-form" hx-post="/equipment/{{ eq.id }}/files" hx-encoding="multipart/form-data" hx-target="#eqp-pane" hx-swap="innerHTML">
+                <input class="eqp-in" type="file" name="upload" required aria-label="Файл">
+                {{ category_select() }}
+                <input class="eqp-in" name="note" maxlength="300" placeholder="Примітка / версія, напр. SmartControl 2.4" aria-label="Примітка">
+                <label class="eqp-check"><input type="checkbox" name="before_update" value="yes"> перед оновленням <em class="eqp-dim">(правило зберігання не прибирає)</em></label>
+                <div class="eqp-drawer-foot"><button type="submit" class="eqp-btn" data-kload="self">Зберегти у сховища</button></div>
+            </form>
+            {% else %}
+            <p class="eqp-dim">Спершу потрібні сховища.</p>
+            {% endif %}
+        </section>
+
+        <section class="eqp-card eqp-sec">
+            <h3>Вхідна тека <small>для великих файлів — образів ОС</small></h3>
+            {% if not inbox_dir %}
+            <p class="eqp-dim">Не задано. Її вписує адмін KuubMill на вкладці «Сховища».</p>
+            {% else %}
+            <p class="eqp-note">Покладіть файл у <code>{{ inbox_dir }}</code> на сервері — тут він з'явиться. KuubMill перенесе його в сховища у фоні й звірить sha256; з вхідної теки файл зникне лише після звірки.</p>
+            {% for item in inbox %}
+            <form class="eqp-inbox" hx-post="/equipment/{{ eq.id }}/inbox" hx-target="#eqp-pane" hx-swap="innerHTML">
+                <input type="hidden" name="item" value="{{ item.name }}">
+                <div class="eqp-fl-n">{{ item.name }} <span class="eqp-dim eqp-mono eqp-small">{{ size_text(item.size) }}</span></div>
+                {% if item.taken %}<span class="eqp-tag eqp-warn">переноситься</span>
+                {% elif not item.stable %}<span class="eqp-tag eqp-mute">ще пишеться</span>
+                {% else %}
+                {{ category_select() }}
+                <input class="eqp-in" name="note" maxlength="300" placeholder="Примітка" aria-label="Примітка">
+                <label class="eqp-check"><input type="checkbox" name="before_update" value="yes"> перед оновленням</label>
+                <button type="submit" class="eqp-btn eqp-sm">Прийняти до «{{ name }}»</button>
+                {% endif %}
+            </form>
+            {% else %}
+            <p class="eqp-empty">У вхідній теці файлів немає.</p>
+            {% endfor %}
+            {% endif %}
+        </section>
+    </div>
+    {% endif %}
+</div>

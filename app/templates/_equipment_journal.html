@@ -65,7 +65,7 @@
             <span class="eqp-file-i eqp-mono">{% if f.at %}оновлено {{ f.at.strftime('%d.%m %H:%M') }}{% else %}з'явиться після першого запису{% endif %}</span>
         </div>
         {% endfor %}
-        <p class="eqp-note">Тека: <code>{{ dup.folder }}</code><br>Оновлюється після кожного запису. Копія на Synology — наступний етап.</p>
+        <p class="eqp-note">Тека: <code>{{ dup.folder }}</code><br>Оновлюється після кожного запису — тут і в кожному сховищі з вкладки «Сховища».</p>
         {% if can_write %}
         <button type="button" class="eqp-btn eqp-sm" hx-post="/equipment/{{ eq.id }}/export" hx-target="#eqp-pane" hx-swap="innerHTML">Записати дубль зараз</button>
         {% endif %}

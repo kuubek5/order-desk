@@ -2,7 +2,8 @@
    (рішення власника 01.12.26). Їде out-of-band разом із панеллю, тож
    «✓ Виконано» прибирає рядок одразу. Порожній — лишається в розмітці
    прихованим: інакше OOB-свапу нема куди лягти. #}
-<div id="eqp-attn" class="eqp-attn"{% if oob %} hx-swap-oob="true"{% endif %}{% if not attn_rows %} hidden{% endif %} role="status">
+<div id="eqp-attn" class="eqp-attn"{% if oob %} hx-swap-oob="true"{% endif %}{% if not (attn_rows or storage_alerts) %} hidden{% endif %} role="status">
+    {% for line in storage_alerts or [] %}<div class="eqp-attn-st">{{ line }}</div>{% endfor %}
     {% if attn_rows %}
     <b class="eqp-attn-h">Потребує ТО</b>
     <ul class="eqp-attn-l">

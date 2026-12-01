@@ -51,9 +51,12 @@ from app.models import (
     Comment,
     EmailMessage,
     Equipment,
+    EquipmentFile,
+    EquipmentFileEvent,
     EquipmentRuntimeDay,
     Feedback,
     FeedbackImage,
+    FileReplica,
     FolderMerge,
     Furnace,
     FurnaceReading,
@@ -77,6 +80,7 @@ from app.models import (
     ShiftNote,
     ShiftNoteImage,
     StatusEvent,
+    StorageTarget,
     SyncLog,
     TelegramInvite,
     TelegramMember,
@@ -172,6 +176,13 @@ _TABLE_MODELS: list[Any] = [
     # Денні лічильники з телеметрії: покази живуть 30 днів, тож після переїзду
     # без цих рядків напрацювання до наступного ТО почалося б із нуля.
     EquipmentRuntimeDay,
+    # Архів файлів (Ф3): сховище → версія файлу → копія в сховищі → хто що робив.
+    # Самі файли в копію бази не входять (це десятки ГБ) — лише облік: на новому
+    # ПК адмін вписує ті самі шляхи, і звірка знаходить файли на місці.
+    StorageTarget,
+    EquipmentFile,
+    FileReplica,
+    EquipmentFileEvent,
     SyncLog,
     ClientNameAlias,
     ClientSenderMemory,
@@ -265,7 +276,7 @@ _ENCRYPTED_COLUMNS: dict[str, tuple[str, ...]] = {
 # менший за нинішній не тому, що копія часткова, а тому, що тих таблиць тоді
 # ще не було. Число росте разом із `_TABLE_MODELS` — і саме тому воно тут,
 # поруч зі списком, а не зашите в логіку відновлення.
-_NEW_SINCE_FLAG = 15  # + maintenance_plans, equipment_runtime_days (Ф2, 01.12.26)
+_NEW_SINCE_FLAG = 19  # + storage_targets, equipment_files, file_replicas, equipment_file_events (Ф3)
 
 
 def _row_to_dict(obj: Any) -> dict[str, Any]:

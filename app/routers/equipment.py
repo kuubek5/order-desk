@@ -1,4 +1,4 @@
-"""Екран «Обладнання» (`/equipment`): паспорти, журнал робіт, регламент ТО (Ф1–Ф2).
+"""Екран «Обладнання» (`/equipment`): паспорти, журнал, регламент ТО, архів файлів (Ф1–Ф3).
 
 План і рішення власника — `EQUIPMENT_BRIEF.md` (§11 головний), макет —
 `design/equipment-passport-mock.html`. Домен — `app/services/equipment.py`;
@@ -7,7 +7,10 @@
 Доступ поіменно, три рівні (`equipment.LEVELS`): перегляд — бачить паспорти,
 журнал і регламент; записи — додає й править записи (правка = нова версія) і
 тисне «✓ Виконано»; адмін — паспорт, нове обладнання, видалення записів,
-регламент (пункти, підтвердження чернеток). Видавати рівні й міняти теку дубля може
+регламент (пункти, підтвердження чернеток). Ф3 додає між ними «файли» (додає й
+качає копії, крім ліцензій) і «ліцензії» (ще й ліцензії; кожне скачування — у
+журнал). Шляхи сховищ і вхідної теки — лише адмін KuubMill з довіреної адреси,
+після проби запису; правило зберігання — адмін розділу. Видавати рівні й міняти теку дубля може
 лише адмін KuubMill з довіреної адреси: це керування доступом і запис у
 довільну теку, не облік.
 
@@ -25,25 +28,28 @@ import json
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Form
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.machine_portraits import portrait_version
-from app.models import Equipment, MaintenanceEntry, MaintenancePlan, User
+from app.models import Equipment, EquipmentFile, MaintenanceEntry, MaintenancePlan, StorageTarget, User
+from app.platform_windows import open_folder_in_explorer
 from app.routers.deps import (
     clear_global_badge_cache,
     get_current_user,
     get_db,
     is_trusted_request,
     login_redirect,
+    open_folder_response,
     templates,
 )
 from app.routers.section_gate import admin_banner, blocked_response
 from app.services import equipment as eqs
+from app.services import equipment_files as eqf
 from app.services import equipment_plan as eqp
 from app.services import equipment_runtime as eqrt
 from app.settings_store import get_setting, set_setting
@@ -51,7 +57,7 @@ from app.settings_store import get_setting, set_setting
 router = APIRouter()
 
 SECTION = "equipment"
-TABS = ("journal", "plan", "passport", "access")
+TABS = ("journal", "plan", "files", "passport", "storage", "access")
 
 
 class _Stop(Exception):
@@ -142,7 +148,8 @@ def _pane_context(request: Request, db: Session, user: User, level: str,
     if eq is None:
         first = next((item["eq"] for g in listing["groups"] for item in g["items"]), None)
         eq = first or next((item["eq"] for item in listing["hidden"]), None)
-    if tab not in TABS or (tab == "access" and getattr(user, "role", None) != eqs.KUUBMILL_ADMIN):
+    if (tab not in TABS or (tab == "access" and getattr(user, "role", None) != eqs.KUUBMILL_ADMIN)
+            or (tab == "storage" and not eqs.allows(level, eqs.ADMIN))):
         tab = "journal"
     ctx: dict = {
         "request": request,
@@ -162,6 +169,9 @@ def _pane_context(request: Request, db: Session, user: User, level: str,
         "live": eqs.live_states(db),
         "attn": eqp.attention(db),
         "attn_rows": eqp.attention_rows(db),
+        "storage_alerts": eqf.storage_alerts(db),
+        "can_files": eqs.allows(level, eqs.FILES),
+        "can_licenses": eqs.allows(level, eqs.LICENSES),
     }
     if eq is None:
         return ctx
@@ -194,6 +204,31 @@ def _pane_context(request: Request, db: Session, user: User, level: str,
         "measure_names": eqp.allowed_measures(eq),
         "performer_name": lambda entry: eqp.performer_name(db, entry),
     })
+    if tab == "files":
+        views = eqf.file_views(db, eq.id, with_licenses=eqs.allows(level, eqs.LICENSES))
+        ctx.update({
+            "file_groups": eqf.by_category(views),
+            "file_count": len(views),
+            "categories": {k: v for k, v in eqf.CATEGORIES.items()
+                           if k != eqf.LICENSES or eqs.allows(level, eqs.LICENSES)},
+            "storages": eqf.storages(db),
+            "replica_states": eqf.STATES,
+            "inbox": eqf.inbox_items(db) if eqs.allows(level, eqs.FILES) else [],
+            "inbox_dir": str(eqf.inbox_root(db) or ""),
+            "max_upload_gb": eqf.MAX_UPLOAD_BYTES // 1024 ** 3,
+            "size_text": eqf.size_text,
+        })
+    if tab == "storage":
+        ctx.update({
+            "all_storages": eqf.storages(db, enabled_only=False),
+            "roles": eqf.ROLES,
+            "inbox_dir": str(eqf.inbox_root(db) or ""),
+            "keep": eqf.keep_versions(db),
+            "retention": eqf.retention_preview(db),
+            "categories": eqf.CATEGORIES,
+            "equipment_names": {e.id: eqs.display_name(e, machines, furnaces) for e in db.scalars(select(Equipment))},
+            "can_paths": getattr(user, "role", None) == eqs.KUUBMILL_ADMIN and is_trusted_request(request, db),
+        })
     if tab == "access":
         ctx["access"] = eqs.access_rows(db)
         ctx["journal_dir"] = (get_setting(db, eqs.DIR_KEY) or "").strip()
@@ -669,6 +704,235 @@ def post_plan_done(request: Request, plan_id: int, db: Session = Depends(get_db)
     return _plan_pane(request, db, user, level, eq,
                       f"Записано: «{plan.title}» (запис №{entry.root_id}). Деталі — у журналі, «Змінити»." + note,
                       kind_toast)
+
+
+# ── Файли й копії (Ф3) ──────────────────────────────────────────────────────
+
+
+def _file(db: Session, file_id: int) -> EquipmentFile:
+    file = db.get(EquipmentFile, file_id)
+    if file is None or file.removed_at is not None:
+        raise _Stop(Response(status_code=404, headers=_toast_headers("Такого файлу немає.", "error")))
+    return file
+
+
+def _file_gate(request: Request, db: Session, file: Optional[EquipmentFile] = None,
+               category: str = "") -> tuple[User, str]:
+    """Файли — рівень «файли»; ліцензії — рівень «ліцензії» і лише з довіреної адреси."""
+    user, level = _gate(request, db, eqs.FILES)
+    if (file is not None and file.category == eqf.LICENSES) or category == eqf.LICENSES:
+        if not eqs.allows(level, eqs.LICENSES):
+            raise _Stop(Response(status_code=403, headers=_toast_headers(
+                "Ліцензії й ключі — окремий рівень доступу «Ліцензії».", "error")))
+        if not is_trusted_request(request, db):
+            raise _Stop(Response(status_code=403, headers=_toast_headers(
+                "Ліцензії — лише з довіреної адреси.", "error")))
+    return user, level
+
+
+@router.post("/equipment/{eq_id}/files", response_class=HTMLResponse)
+def post_file_upload(
+    request: Request, eq_id: int,
+    upload: UploadFile = File(...), category: str = Form(""), note: str = Form(""),
+    before_update: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    """Звичайний `def`: запис файлу йде в пулі потоків, не на event loop."""
+    try:
+        eq = _equipment(db, eq_id)
+        user, level = _file_gate(request, db, category=category)
+    except _Stop as stop:
+        return stop.response
+    try:
+        file = eqf.store_upload(db, eq, name=upload.filename or "", category=category, note=note,
+                                before_update=before_update == "yes", stream=upload.file, user=user)
+    except eqf.FileError as exc:
+        db.rollback()
+        return _pane(request, db, user, level, eq, "files", headers=_toast_headers(str(exc), "error"))
+    db.commit()
+    return _pane(request, db, user, level, eq, "files", headers=_toast_headers(
+        f"«{file.name}» збережено в основне сховище. Друга копія — у фоні, до звірки файл «копіюється»."))
+
+
+@router.post("/equipment/{eq_id}/inbox", response_class=HTMLResponse)
+def post_file_inbox(
+    request: Request, eq_id: int,
+    item: str = Form(""), category: str = Form(""), note: str = Form(""), before_update: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    try:
+        eq = _equipment(db, eq_id)
+        user, level = _file_gate(request, db, category=category)
+    except _Stop as stop:
+        return stop.response
+    try:
+        file = eqf.register_inbox(db, eq, item_name=item, category=category, note=note,
+                                  before_update=before_update == "yes", user=user)
+    except eqf.FileError as exc:
+        db.rollback()
+        return _pane(request, db, user, level, eq, "files", headers=_toast_headers(str(exc), "error"))
+    db.commit()
+    return _pane(request, db, user, level, eq, "files", headers=_toast_headers(
+        f"«{file.name}» прийнято. Перенос і дві копії — у фоні; великий файл — хвилини."))
+
+
+@router.get("/equipment/files/{file_id}/download")
+def get_file_download(request: Request, file_id: int, db: Session = Depends(get_db)):
+    try:
+        file = _file(db, file_id)
+        user, _level = _file_gate(request, db, file)
+    except _Stop as stop:
+        return stop.response
+    path = eqf.download_path(db, file)
+    if path is None:
+        return Response("Жодної звіреної копії зараз не видно — сховища недоступні або файл ще копіюється.",
+                        status_code=409, media_type="text/plain; charset=utf-8")
+    eqf.note_download(db, file, user, request.client.host if request.client else "?")
+    db.commit()
+    return FileResponse(path, filename=file.name, media_type="application/octet-stream")
+
+
+@router.post("/equipment/files/{file_id}/verify", response_class=HTMLResponse)
+def post_file_verify(request: Request, file_id: int, db: Session = Depends(get_db)):
+    try:
+        file = _file(db, file_id)
+        user, level = _file_gate(request, db, file)
+        eq = _equipment(db, file.equipment_id)
+    except _Stop as stop:
+        return stop.response
+    eqf.verify_now(db, file, user)
+    db.commit()
+    return _pane(request, db, user, level, eq, "files", headers=_toast_headers(
+        "Звірку обох копій замовлено — результат за хвилину-дві."))
+
+
+@router.post("/equipment/files/{file_id}/open")
+def post_file_open(request: Request, file_id: int, db: Session = Depends(get_db)):
+    """«Відкрити теку»: з цього ПК — Провідник, з мережі — шлях для копіювання."""
+    try:
+        file = _file(db, file_id)
+        _file_gate(request, db, file)
+    except _Stop as stop:
+        return stop.response
+    path = eqf.download_path(db, file)
+    if path is None:
+        return Response(status_code=409, headers=_toast_headers("Звіреної копії зараз не видно.", "error"))
+    return open_folder_response(request, db, path.parent, opener=open_folder_in_explorer,
+                                log_label="equipment file")
+
+
+# ── Сховища, вхідна тека, правило зберігання ───────────────────────────────
+
+
+def _storage_pane(request: Request, db: Session, user: User, level: str, back: int,
+                  message: str, kind: str = "success") -> HTMLResponse:
+    eq = db.get(Equipment, back) if back else None
+    return _pane(request, db, user, level, eq, "storage", headers=_toast_headers(message, kind))
+
+
+@router.post("/equipment/storage", response_class=HTMLResponse)
+def post_storage(request: Request, storage_id: int = Form(0), name: str = Form(""), path: str = Form(""),
+                 role: str = Form("mirror"), back: int = Form(0), db: Session = Depends(get_db)):
+    """Нове сховище або зміна — лише адмін KuubMill, лише після проби запису."""
+    try:
+        user, level = _gate(request, db, eqs.ADMIN)
+        _kuubmill_admin(request, db, user)
+    except _Stop as stop:
+        return stop.response
+    storage = db.get(StorageTarget, storage_id) if storage_id else None
+    try:
+        saved = eqf.save_storage(db, storage=storage, name=name, path=path, role=role, user=user)
+    except eqf.FileError as exc:
+        db.rollback()
+        return _storage_pane(request, db, user, level, back, str(exc), "error")
+    db.commit()
+    return _storage_pane(request, db, user, level, back,
+                         f"Сховище «{saved.name}» збережено: запис перевірено. Копії доженуться у фоні.")
+
+
+@router.post("/equipment/storage/{storage_id}/check", response_class=HTMLResponse)
+def post_storage_check(request: Request, storage_id: int, back: int = Form(0), db: Session = Depends(get_db)):
+    try:
+        user, level = _gate(request, db, eqs.ADMIN)
+    except _Stop as stop:
+        return stop.response
+    storage = db.get(StorageTarget, storage_id)
+    if storage is None:
+        return Response(status_code=404, headers=_toast_headers("Такого сховища немає.", "error"))
+    # Кнопка адміна — дія людини: тека й позначка створюються наново.
+    ok = eqf.recheck_storage(storage, repair=True)
+    db.commit()
+    return _storage_pane(request, db, user, level, back,
+                         f"«{storage.name}»: {'запис працює' if ok else 'недоступне — ' + storage.last_probe_detail}",
+                         "success" if ok else "error")
+
+
+@router.post("/equipment/storage/{storage_id}/enabled", response_class=HTMLResponse)
+def post_storage_enabled(request: Request, storage_id: int, enabled: str = Form(""), back: int = Form(0),
+                         db: Session = Depends(get_db)):
+    """Вимкнути / увімкнути. Слово `on`/`off`: порожнє = «поля не було» (§14).
+    Вимкнення нічого не стирає — файли лишаються на місці."""
+    try:
+        user, level = _gate(request, db, eqs.ADMIN)
+        _kuubmill_admin(request, db, user)
+    except _Stop as stop:
+        return stop.response
+    storage = db.get(StorageTarget, storage_id)
+    if storage is None or enabled not in ("on", "off"):
+        return Response(status_code=422, headers=_toast_headers("Невідоме сховище або дія.", "error"))
+    storage.enabled = enabled == "on"
+    if storage.enabled:
+        eqf.ensure_replicas(db)
+    db.commit()
+    return _storage_pane(request, db, user, level, back,
+                         f"«{storage.name}» {'увімкнено' if storage.enabled else 'вимкнено — файли на ньому лишились'}.")
+
+
+@router.post("/equipment/inbox-dir", response_class=HTMLResponse)
+def post_inbox_dir(request: Request, inbox_dir: str = Form(""), back: int = Form(0), db: Session = Depends(get_db)):
+    try:
+        user, level = _gate(request, db, eqs.ADMIN)
+        _kuubmill_admin(request, db, user)
+    except _Stop as stop:
+        return stop.response
+    ok, detail = eqf.probe_inbox(inbox_dir)
+    if not ok:
+        return _storage_pane(request, db, user, level, back, f"У теку не пишеться — не збережено: {detail}", "error")
+    set_setting(db, eqf.INBOX_KEY, inbox_dir.strip())
+    db.commit()
+    return _storage_pane(request, db, user, level, back, f"Вхідна тека: {detail}")
+
+
+@router.post("/equipment/retention/keep", response_class=HTMLResponse)
+def post_retention_keep(request: Request, keep: str = Form(""), back: int = Form(0), db: Session = Depends(get_db)):
+    try:
+        user, level = _gate(request, db, eqs.ADMIN)
+    except _Stop as stop:
+        return stop.response
+    try:
+        value = eqf.set_keep_versions(db, keep)
+    except eqf.FileError as exc:
+        return Response(status_code=422, headers=_toast_headers(str(exc), "error"))
+    db.commit()
+    return _storage_pane(request, db, user, level, back,
+                         f"Тримати {value} останніх версій кожної категорії. Нічого не прибрано — лише кнопкою нижче.")
+
+
+@router.post("/equipment/retention/apply", response_class=HTMLResponse)
+def post_retention_apply(request: Request, file_id: list[int] = Form(default=[]), back: int = Form(0),
+                         db: Session = Depends(get_db)):
+    """Прибрати ПОКАЗАНІ адміну версії з усіх сховищ (бриф §2 п.4, §5).
+    Звичайний `def`: видалення з шари йде в пулі потоків."""
+    try:
+        user, level = _gate(request, db, eqs.ADMIN)
+    except _Stop as stop:
+        return stop.response
+    removed, problems = eqf.apply_retention(db, file_id, user)
+    db.commit()
+    message = f"Прибрано версій: {removed}."
+    if problems:
+        message += " Не прибрано: " + "; ".join(problems[:3])
+    return _storage_pane(request, db, user, level, back, message, "warning" if problems else "success")
 
 
 # ── Доступ і тека дубля (адмін KuubMill) ────────────────────────────────────

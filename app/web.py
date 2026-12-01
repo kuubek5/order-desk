@@ -1170,6 +1170,31 @@ def _equipment_runtime_worker(stop_event: Event) -> None:
             return
 
 
+EQUIPMENT_FILES_INITIAL_DELAY_SECONDS = 120.0
+EQUIPMENT_FILES_INTERVAL_SECONDS = 60.0
+
+
+def _equipment_files_worker(stop_event: Event) -> None:
+    """Архів обладнання (Ф3, `app/services/equipment_files.py`): проба сховищ,
+    перенос із вхідної теки, копії на дзеркало зі звіркою sha256, тижнева
+    перевірка цілісності. Довге копіювання переривається на зупинці
+    (`.kmill-part` прибирається), недоступне сховище лише чекає."""
+    from app.services import equipment_files
+
+    if stop_event.wait(EQUIPMENT_FILES_INITIAL_DELAY_SECONDS):
+        return
+    while not stop_event.is_set():
+        try:
+            with SessionLocal() as db:
+                equipment_files.refresh_storages(db)
+                db.commit()
+                equipment_files.replicate_once(db, should_stop=stop_event.is_set)
+        except Exception:  # noqa: BLE001 — архів не валить застосунок
+            logger.exception("Архів обладнання: прохід не вдався")
+        if stop_event.wait(EQUIPMENT_FILES_INTERVAL_SECONDS):
+            return
+
+
 MAIL_LINKS_INITIAL_DELAY_SECONDS = 45.0
 MAIL_LINKS_INTERVAL_SECONDS = 60.0
 
@@ -1624,6 +1649,7 @@ async def lifespan(_: FastAPI):
         _BackgroundWorker("kuubmill-power-schedule", _power_schedule_worker),
         _BackgroundWorker("kuubmill-decisions", _decisions_worker),
         _BackgroundWorker("kuubmill-equipment-runtime", _equipment_runtime_worker),
+        _BackgroundWorker("kuubmill-equipment-files", _equipment_files_worker),
     ]
     for w in workers:
         w.start()

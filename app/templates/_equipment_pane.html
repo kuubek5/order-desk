@@ -56,7 +56,7 @@
 </div>
 
 <nav class="eqp-tabs" role="tablist">
-    {% for key, label in [('journal', 'Журнал робіт'), ('plan', 'Регламент ТО'), ('passport', 'Паспорт')] + ([('access', 'Доступ')] if is_kuubmill_admin else []) %}
+    {% for key, label in [('journal', 'Журнал робіт'), ('plan', 'Регламент ТО'), ('files', 'Файли й копії'), ('passport', 'Паспорт')] + ([('storage', 'Сховища')] if can_admin else []) + ([('access', 'Доступ')] if is_kuubmill_admin else []) %}
     <a role="tab" href="/equipment/{{ eq.id }}?tab={{ key }}" class="{% if tab == key %}is-on{% endif %}" aria-selected="{{ 'true' if tab == key else 'false' }}"
        hx-get="/equipment/{{ eq.id }}/pane?tab={{ key }}" hx-target="#eqp-pane" hx-swap="innerHTML" hx-push-url="/equipment/{{ eq.id }}?tab={{ key }}">{{ label }}{% if key == 'journal' %}<b>{{ kpi.entries }}</b>{% elif key == 'plan' and plan_items %}<b>{{ plan_items|length }}</b>{% endif %}</a>
     {% endfor %}
@@ -64,6 +64,10 @@
 
 {% if tab == 'plan' %}
 {% include "_equipment_plan.html" %}
+{% elif tab == 'files' %}
+{% include "_equipment_files.html" %}
+{% elif tab == 'storage' %}
+{% include "_equipment_storage.html" %}
 {% elif tab == 'passport' %}
 {% include "_equipment_passport.html" %}
 {% elif tab == 'access' %}
