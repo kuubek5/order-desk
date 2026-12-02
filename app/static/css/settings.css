@@ -970,6 +970,19 @@ main.setv2.setv2-narrow{max-width:30rem;padding:var(--space-6) var(--space-4)}
 .setv2 .fu-table .mono{font-family:var(--font-mono)}
 .setv2 .fu-col-port{max-width:84px}
 .setv2 .fu-col-mid{text-align:center;width:1%;padding-left:6px;padding-right:14px}
+/* Верстати: 13 колонок. У консолі на 1080 px поля стискались до 35–65 px —
+   «192.16», «8:», «25(» (власник 02.12.26: «нічого не зрозуміло де що»).
+   Розділ розширюється лише сам, поля мають мінімум, а вузьке вікно гортає
+   таблицю вбік замість стискати її. */
+main.setv2.scon:has(.scon-sec.is-shown[data-sec="machines"]){max-width:1500px}
+.setv2 .mc-table-scroll{overflow-x:auto;margin:0 -4px;padding:0 4px}
+.setv2 .mc-table-scroll .fu-table input[name="name"]{min-width:132px}
+.setv2 .mc-table-scroll .fu-table input[name="host"]{min-width:136px}
+.setv2 .mc-table-scroll .fu-table input[name="port"]{min-width:72px}
+.setv2 .mc-table-scroll .fu-table input[name="rustdesk_id"]{min-width:118px}
+.setv2 .mc-table-scroll .fu-table input[name="agent_token"]{min-width:150px}
+.setv2 .mc-table-scroll .fu-table input[name="password"]{min-width:110px}
+.setv2 .mc-agent-stale{display:block}
 /* Стрілки порядку верстатів. Вузькі й без рамки — це службова дія поруч із
    даними рядка, а не кнопка рівня «Зберегти». */
 .setv2 .fu-move{display:inline-flex;flex-direction:column;gap:2px;line-height:1}

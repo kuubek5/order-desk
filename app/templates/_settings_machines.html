@@ -17,6 +17,9 @@
                 {{ slab('Верстати', 'Відсоток і програма з екрана верстата. Лише читання.', slabs['machines']) }}
 
                 {% if machines %}
+                {# Обгортка: 13 колонок не влазять у вузьке вікно — тоді таблиця
+                   гортається вбік, а не стискає поля до 35 px (02.12.26). #}
+                <div class="mc-table-scroll">
                 <table class="fu-table">
                     <thead>
                         <tr><th title="Портрет для картки на екрані «Верстати»: модель або своє фото">Портрет</th><th title="Порядок на табло цеху й у віджеті">№</th><th>Назва</th><th>IP-адреса</th><th>Порт</th><th title="ID цього ПК у RustDesk: клік по чіпу верстата над чергою відкриє його вікно в RustDesk. Порожньо — чіп веде на екран «Верстати»">RustDesk</th><th>Стежити</th><th title="Показувати картку на табло цеху (телевізор). Не зупиняє стеження за верстатом">Табло</th><th title="Збирати кадри для калібрування читача відсотка">Калібр.</th><th title="Детальний журнал зв'язку: на кожному обриві стукати в порти ПК і зберігати покроковий доказ">Діагн.</th><th>Токен агента</th><th>Пароль VNC</th><th></th></tr>
@@ -123,7 +126,7 @@
                             {% if machine.agent_version %}
                             <div class="mc-agent-ver mono{% if machine.id in agent_stale_ids(machines) %} is-stale{% endif %}"
                                  title="Версія агента на ПК верстата{% if machine.agent_version_at %}, відповів {{ machine.agent_version_at.strftime('%d.%m %H:%M') }}{% endif %}">
-                                агент {{ machine.agent_version }}{% if machine.id in agent_stale_ids(machines) %} · застарів{% endif %}
+                                агент {{ machine.agent_version }}{% if machine.id in agent_stale_ids(machines) %}<span class="mc-agent-stale"> · застарів</span>{% endif %}
                             </div>
                             {# Оновити агента звідси, без походу до верстата. Сервер сам
                                відмовить, якщо верстат фрезерує, агент ще старого зразка
@@ -151,6 +154,7 @@
                     {% endfor %}
                     </tbody>
                 </table>
+                </div>
                 {% endif %}
 
                 <div class="stand-cells">
