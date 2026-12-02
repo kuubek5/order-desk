@@ -5,9 +5,13 @@ MATERIAL_GUARD_BRIEF.md. Червона картка в черзі, коли д�
 тим самим Sum3D ID. Другий шар — «лист ↔ вписане оператором»: клієнт написав
 одне, оператор при прийнятті вписав інше (окремий перемикач).
 
-**Якомога раніше.** Програми беремо там, де вони з'являються НАЙРАНІШЕ: кеш
-слідів `program_tracks` (збирач відкриває нову програму в теці ще до того, як
-верстат її забере) плюс покази верстатів як запас. Вікно — `RECENT_HOURS`.
+**Якомога раніше.** Програми беремо там, де вони з'являються НАЙРАНІШЕ: журнал
+Sum3D (`jobs_list.txt`: проєкт → диск, за хвилину після прорахунку, на будь-якому
+верстаті — 02.12.26: наряди 42649 і 42662 прорахували A3 на A2, а в Tolik і Sec
+теки програм не задано, тож сторож бачив їх лише з екрана, уже під час
+фрезерування), кеш слідів `program_tracks` (збирач відкриває нову програму в
+теці ще до того, як верстат її забере) і покази верстатів як запас. Вікно —
+`RECENT_HOURS`.
 
 **Хибна тривога гірша за мовчання** (звірка 7 днів 18.11.26: 20 розбіжностей,
 з них 9 — висота в межах похибки усадки, 1 — збіг Sum3D ID з роботою 5 днів
@@ -22,6 +26,8 @@ MATERIAL_GUARD_BRIEF.md. Червона картка в черзі, коли д�
 from __future__ import annotations
 
 import json
+import logging
+import os
 import threading
 import time
 from dataclasses import dataclass, field
@@ -32,18 +38,36 @@ from typing import Any, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import log_throttle
 from app.models import EmailMessage, MaterialGuardAck, Order, User
 from app.services import disc_check, feature_access
 from app.services.order_dates import order_date
 
 RECENT_HOURS = 24
 CACHE_SECONDS = 20.0
+# Хвіст журналу Sum3D: доба проєктів — сотні КБ навіть із довгими переліками деталей.
+SUM3D_TAIL_BYTES = 1024 * 1024
+# Журнали лежать на шарі CAM: перечитуємо не частіше, ніж раз на хвилину.
+SUM3D_TTL_SECONDS = 60.0
+# Прохід, що висить довше (SMB без таймауту), лишаємо зомбі й починаємо новий.
+SUM3D_DEADLINE_SECONDS = 300.0
+SUM3D_WHERE = "Sum3D"
+# Вимикач джерела для тестів (conftest): справжній потік і `SessionLocal` у
+# тестах інших модулів не потрібні.
+SUM3D_SOURCE = True
 LAYER_DISC = "disc"
 LAYER_LETTER = "letter"
 VIEWS = ("", "card")  # "" — банер над чергою (A), "card" — картка-порівняння (B)
 
 _cache_lock = threading.Lock()
 _cache: tuple[float, list["Alert"]] = (0.0, [])
+_sum3d_lock = threading.Lock()
+_sum3d_cache: tuple[float, list[Any]] = (-SUM3D_TTL_SECONDS, [])
+_sum3d_paths: dict[str, list[Any]] = {}   # останній вдалий хвіст кожного журналу
+_sum3d_busy = False
+_sum3d_since = 0.0                         # коли почався поточний прохід
+_sum3d_gen = 0                             # номер проходу: зомбі не знімає чужий «зайнято»
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -122,13 +146,116 @@ def _machine_names(db: Session) -> dict[str, str]:
     return names
 
 
-def recent_programs(db: Session, now: datetime, *, tracks_dir: Optional[Path] = None) -> dict[str, tuple[str, datetime]]:
+def _warn_sum3d(key: str, text: str, *args: Any) -> None:
+    """WARNING через глушник: у проді рівень INFO, мовчати назовсім не можна."""
+    skipped = log_throttle.due(f"material-guard:{key}")
+    if skipped is not None:
+        logger.warning("Сторож матеріалу: " + text + "%s — картки лише з тек і верстатів",
+                       *args, f" (ще {skipped} разів відтоді)" if skipped else "")
+
+
+def _load_sum3d(gen: int = 0) -> None:
+    """Перечитати журнали Sum3D — ЛИШЕ у фоновому потоці. Журнали лежать на
+    шарах CAM, і недоступна шара висить на таймауті SMB: у запиті слоту це
+    тримало б потік і з'єднання з базою кожного оператора (QueuePool).
+
+    Кожен журнал окремо: той, що не прочитався (шара відпала, `files()` його
+    не бачить), лишає свій попередній хвіст — картки не блимають; його завдання
+    самі вийдуть із вікна `RECENT_HOURS`."""
+    global _sum3d_cache, _sum3d_busy
+    jobs: Optional[list[Any]] = None
+    try:
+        from app.db import SessionLocal
+        from app.services import disc_history
+
+        with SessionLocal() as db:
+            paths = disc_history.files(db)
+        with _sum3d_lock:
+            previous = dict(_sum3d_paths)
+        fresh: dict[str, list[Any]] = {}
+        for path in dict.fromkeys([*paths, *previous]):
+            try:
+                fresh[path] = disc_history.read_tail(path, SUM3D_TAIL_BYTES)
+            except OSError as exc:
+                if path in previous:
+                    fresh[path] = previous[path]
+                _warn_sum3d(f"sum3d:{path}", "журнал Sum3D у %s не прочитано (%s)", os.path.dirname(path), exc)
+        jobs = sorted((job for part in fresh.values() for job in part), key=lambda j: j.at)
+        with _sum3d_lock:
+            _sum3d_paths.clear()
+            _sum3d_paths.update(fresh)
+    except Exception as exc:  # noqa: BLE001 — без журналу сторож працює на теках і верстатах
+        _warn_sum3d("sum3d", "журнали Sum3D не прочитано (%s)", exc)
+    finally:
+        with _sum3d_lock:
+            _sum3d_cache = (time.monotonic(), _sum3d_cache[1] if jobs is None else jobs)
+            if gen == _sum3d_gen:
+                _sum3d_busy = False
+
+
+def _sum3d_jobs() -> list[Any]:
+    """Останній знімок журналів Sum3D, без очікування. Застарів (старший за
+    `SUM3D_TTL_SECONDS`) — один фоновий потік перечитує, а запит бере те, що
+    є: перше звернення після старту бачить порожньо, наступне (за 20 с) — журнал.
+    Прохід висить довше `SUM3D_DEADLINE_SECONDS` — лишаємо його зомбі й
+    починаємо новий (як `MAIL_SYNC_DEADLINE_SECONDS`)."""
+    global _sum3d_busy, _sum3d_since, _sum3d_gen
+    if not SUM3D_SOURCE:
+        return []
+    now = time.monotonic()
+    gen = 0
+    with _sum3d_lock:
+        stamp, jobs = _sum3d_cache
+        hung = _sum3d_busy and now - _sum3d_since >= SUM3D_DEADLINE_SECONDS
+        start = (now - stamp >= SUM3D_TTL_SECONDS and not _sum3d_busy) or hung
+        if start:
+            _sum3d_busy, _sum3d_since = True, now
+            _sum3d_gen += 1
+            gen = _sum3d_gen
+    if hung:
+        _warn_sum3d("sum3d-hung", "прохід журналу Sum3D висить понад %d с, починаю новий",
+                    int(SUM3D_DEADLINE_SECONDS))
+    if start:
+        try:
+            threading.Thread(target=_load_sum3d, args=(gen,), name="kuubmill-guard-sum3d", daemon=True).start()
+        except RuntimeError as exc:  # не дали потоку — спробуємо на наступному запиті
+            with _sum3d_lock:
+                if gen == _sum3d_gen:
+                    _sum3d_busy = False
+            _warn_sum3d("sum3d-thread", "потік журналу Sum3D не запустився (%s)", exc)
+    return list(jobs)
+
+
+def sum3d_programs(jobs: list[Any], since: datetime) -> dict[str, tuple[str, datetime]]:
+    """Проєкти Sum3D → назви програм `0_<диск>_<дата>_<час>.iso`.
+
+    Префікс `0_` — як позначка верстата в `.iso` (`6_14-800-X35_…`): тоді
+    `disc_check.program_disc` бере ключ диска з ТОГО САМОГО місця, і диск із `_`
+    у назві (`pmma25_25-a1-x9`) дає той самий ключ, що й програма на верстаті —
+    одна картка, «Погодити весь диск» діє на обидва джерела. Перерахунок на
+    інший диск скасовує перший вибір (`disc_history.choices`); прорахунок без
+    жодної деталі (обірваний) програмою не є."""
+    from app.services import disc_history
+
+    out: dict[str, tuple[str, datetime]] = {}
+    for job in disc_history.choices(j for j in jobs if j.at >= since):
+        if job.project and job.blank and job.items > 0:
+            out[f"0_{job.blank}_{job.project}.iso"] = (SUM3D_WHERE, job.at)
+    return out
+
+
+def recent_programs(db: Session, now: datetime, *, tracks_dir: Optional[Path] = None,
+                    sum3d_jobs: Optional[list[Any]] = None) -> dict[str, tuple[str, datetime]]:
     """Назва програми → (де, коли вперше бачили) за `RECENT_HOURS`.
 
-    Кеш слідів — найраніше (програма в теці ще до верстата); покази верстатів —
-    запас (програма, якої збирач не бачив)."""
+    Журнал Sum3D — найраніше (хвилина після прорахунку); кеш слідів — програма в
+    теці ще до верстата; покази верстатів — запас (програма, якої збирач не
+    бачив). Програма Sum3D і та сама програма з верстата звуться по-різному
+    (`14-800-x35_…` проти `6_14-800-X35_…`), але ключ диска в них один, і
+    `all_alerts` лишає одну картку на роботу й диск."""
     since = now - timedelta(hours=RECENT_HOURS)
-    out: dict[str, tuple[str, datetime]] = {}
+    jobs = _sum3d_jobs() if sum3d_jobs is None else sum3d_jobs
+    out: dict[str, tuple[str, datetime]] = dict(sum3d_programs(jobs, since))
     folder_names: dict[str, str] = {}
     try:
         from app.services import program_tracks

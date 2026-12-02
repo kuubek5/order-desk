@@ -206,6 +206,16 @@ def _mail_auto_backfill_recorded(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _material_guard_no_sum3d_thread(monkeypatch):
+    """Сторож матеріалу читає журнали Sum3D фоновим потоком через справжній
+    `SessionLocal` і теки Windows. У тестах — вимкнено; `test_material_guard`
+    вмикає його сам, із власним журналом."""
+    from app.services import material_guard
+
+    monkeypatch.setattr(material_guard, "SUM3D_SOURCE", False)
+
+
+@pytest.fixture(autouse=True)
 def _mail_accept_background_inline(monkeypatch):
     """Прийняття листа переносить його в папку скриньки У ФОНІ і памʼятає
     вкладку дня хвилину (app/services/mail_accept). У тестах фон виконується

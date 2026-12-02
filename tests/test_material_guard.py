@@ -9,6 +9,7 @@ Emotions ↔ Z-Nature і A4 ↔ A3.5 — дає; «Погодити весь д�
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime, timedelta
 
 import pytest
@@ -29,6 +30,25 @@ def _fresh_cache():
     mg.invalidate()
     yield
     mg.invalidate()
+
+
+_REAL_SUM3D_JOBS = mg._sum3d_jobs
+
+
+@pytest.fixture(autouse=True)
+def sum3d_journal(monkeypatch):
+    """Журнал Sum3D у тестах — лише те, що тест поклав сам (справжні журнали
+    на ПК розробника сторожа не стосуються)."""
+    jobs: list = []
+    monkeypatch.setattr(mg, "_sum3d_jobs", lambda: list(jobs))
+    return jobs
+
+
+def _job(at: datetime, blank: str, items: int = 1):
+    from app.services.disc_history import Job
+
+    return Job(at=at, project=at.strftime("%Y-%m-%d_%H-%M-%S"), machine="", blank=blank,
+               thickness=0.0, shrink=1.25, items=items)
 
 
 @pytest.fixture
@@ -358,3 +378,280 @@ def test_account_page_shows_the_switches(app_db):  # noqa: F811
     client.login(*OPERATOR)
     status, _, html = client.get("/account")
     assert status == 200 and "Сторож матеріалу" in html and 'data-mguard="letter"' in html
+
+
+# ── Журнал Sum3D: найраніше джерело (02.12.26) ──────────────────────────────
+#
+# Наряди 42649 (моно а3 → Monolith A2, Tolik) і 42662 (1000 → 800, Sec): у Tolik і
+# Sec теки програм не задано, тож сторож бачив програму лише з екрана верстата,
+# коли вона вже фрезерувалась. Журнал Sum3D має диск через хвилину після прорахунку.
+
+LAB_TAB = "02.12.26"
+CALC = datetime(2026, 12, 2, 18, 8, 31)
+
+
+def _lab(db: Session, material: str, sum3d: str, order_no: str) -> Order:
+    order = Order(source="lab", work_order_no=order_no, material_color=material, quantity="6",
+                  sum3d_id=sum3d, sheet_tab=LAB_TAB, created_at=CALC - timedelta(hours=4))
+    db.add(order)
+    db.commit()
+    return order
+
+
+def test_sum3d_journal_raises_the_card_before_any_program_or_machine(db_session, tracks, sum3d_journal):
+    _lab(db_session, "1000", "18-08-31", "42662")
+    sum3d_journal.append(_job(CALC, "14-800-x35", items=6))
+    alerts = mg.all_alerts(db_session, CALC + timedelta(minutes=1), use_cache=False)
+    assert [(a.client, a.where, a.reasons) for a in alerts] == [
+        ("42662", "Sum3D", ["колір: диск A2, замовлено A3"])]
+
+
+def test_sum3d_journal_catches_the_monolith_shade(db_session, tracks, sum3d_journal):
+    _lab(db_session, "моно а3", "16-07-45", "42649")
+    sum3d_journal.append(_job(datetime(2026, 12, 2, 16, 7, 45), "14-monolith-a2-x51"))
+    alerts = mg.all_alerts(db_session, CALC, use_cache=False)
+    assert [(a.client, a.where, a.actual_label, a.reasons) for a in alerts] == [
+        ("42649", "Sum3D", "Monolith A2", ["колір: диск A2, замовлено A3"])]
+
+
+def test_recalculated_on_the_right_disc_leaves_no_card(db_session, tracks, sum3d_journal):
+    """Перерахунок проєкту на інший диск скасовує перший вибір."""
+    _lab(db_session, "1000", "18-08-31", "42662")
+    from dataclasses import replace
+
+    first = _job(CALC, "14-800-x35")
+    again = replace(_job(CALC + timedelta(minutes=3), "14-1000-x480"), project=first.project)
+    sum3d_journal += [first, again]
+    assert mg.all_alerts(db_session, CALC + timedelta(minutes=5), use_cache=False) == []
+
+
+def test_matching_disc_in_the_journal_is_silent(db_session, tracks, sum3d_journal):
+    _lab(db_session, "1000", "18-08-31", "42662")
+    sum3d_journal.append(_job(CALC, "14-1000-x480"))
+    assert mg.all_alerts(db_session, CALC + timedelta(minutes=1), use_cache=False) == []
+
+
+def test_journal_and_machine_give_one_card_named_after_the_machine(db_session, tracks, sum3d_journal):
+    from app.models import Machine
+
+    _lab(db_session, "1000", "18-08-31", "42662")
+    sum3d_journal.append(_job(CALC, "14-800-x35"))
+    db_session.add(Machine(name="250i-Sec", host="192.168.1.113", port=8765, created_at=CALC))
+    db_session.add(MachineReading(host="192.168.1.113-8765", captured_at=datetime(2026, 12, 2, 19, 5),
+                                  iso_name="6_14-800-X35_2026-12-02_18-08-31.iso"))
+    db_session.commit()
+    alerts = mg.all_alerts(db_session, datetime(2026, 12, 2, 19, 10), use_cache=False)
+    assert [a.where for a in alerts] == ["250i-Sec"]
+
+
+def test_whole_disc_agreement_covers_the_journal_too(db_session, tracks, sum3d_journal):
+    user = User(username="op", password_hash="x")
+    db_session.add(user)
+    order = _lab(db_session, "1000", "18-08-31", "42662")
+    sum3d_journal.append(_job(CALC, "14-800-x35"))
+    mg.acknowledge(db_session, user, layer=mg.LAYER_DISC, order_id=order.id,
+                   disc_key="14-800-x35", whole_disc=True)
+    assert mg.all_alerts(db_session, CALC + timedelta(minutes=1), use_cache=False) == []
+
+
+def test_old_journal_projects_are_outside_the_window(db_session, tracks, sum3d_journal):
+    _lab(db_session, "1000", "18-08-31", "42662")
+    sum3d_journal.append(_job(CALC, "14-800-x35"))
+    late = CALC + timedelta(hours=mg.RECENT_HOURS + 1)
+    assert mg.all_alerts(db_session, late, use_cache=False) == []
+
+
+def _journal_block(at: datetime, blank_path: str) -> str:
+    """Блок `jobs_list.txt` у форматі Sum3D (як `tests/test_disc_choice.block`)."""
+    lines = ["-" * 51, f"date             : {at:%Y-%m-%d}", f"time             : {at:%H:%M:%S}",
+             f"project          : D:\\CAM-work\\{at:%Y-%m-%d_%H-%M-%S}.cam", "machine          : 250i",
+             "material         : Zirconium", "thickness        : 14.000",
+             f"blank            : {blank_path}", "lot              : ", "shrink factor    : 1.25000",
+             "item 001         : TS01 - crown_cad.stl"]
+    return "\r\n".join([*lines, "calculation time : 00:01:02", ""])
+
+
+@pytest.fixture
+def real_loader(monkeypatch):
+    """Справжній `_sum3d_jobs` / `_load_sum3d` на чистому знімку (фікстура
+    `sum3d_journal` підміняє його в решті тестів, conftest вимикає джерело)."""
+    monkeypatch.setattr(mg, "SUM3D_SOURCE", True)
+    monkeypatch.setattr(mg, "_sum3d_jobs", _REAL_SUM3D_JOBS)
+    monkeypatch.setattr(mg, "_sum3d_cache", (-mg.SUM3D_TTL_SECONDS, []))
+    monkeypatch.setattr(mg, "_sum3d_paths", {})
+    monkeypatch.setattr(mg, "_sum3d_busy", False)
+    monkeypatch.setattr(mg, "_sum3d_since", 0.0)
+    monkeypatch.setattr(mg, "_sum3d_gen", 0)
+
+
+def _write_journal(path, *blocks: tuple[datetime, str]) -> None:
+    path.write_bytes("".join(_journal_block(at, blank) for at, blank in blocks).encode("cp1251"))
+
+
+BLK_800 = r"C:\sum\DENTAL\CAM-blanks\Doceram\14-800-X35.blk"
+
+
+def test_real_journal_file_reaches_the_card(db_session, tracks, real_loader, tmp_path, monkeypatch):
+    """Увесь шлях: `jobs_list.txt` → `_load_sum3d` → назва програми → картка.
+    Диск у журналі — повний шлях до `.blk`, проєкт — `<дата_час>.cam`."""
+    from app.services import disc_history
+
+    journal = tmp_path / "jobs_list.txt"
+    _write_journal(journal, (CALC, BLK_800))
+    monkeypatch.setattr(disc_history, "files", lambda db: [str(journal)])
+    mg._load_sum3d()
+    _lab(db_session, "1000", "18-08-31", "42662")
+    alerts = mg.all_alerts(db_session, CALC + timedelta(minutes=1), use_cache=False)
+    assert [(a.where, a.reasons) for a in alerts] == [("Sum3D", ["колір: диск A2, замовлено A3"])]
+
+
+def test_journal_on_a_dropped_share_keeps_its_last_tail(real_loader, tmp_path, monkeypatch, caplog):
+    """Шара одного Sum3D відпала (`files()` її вже не бачить, читання падає) —
+    його завдання лишаються зі знімка, сусідній журнал оновлюється, картки не
+    блимають; у лозі WARNING."""
+    from app import log_throttle
+    from app.services import disc_history
+
+    monkeypatch.setattr(log_throttle, "due", lambda key, **kw: 0)
+    far, near = tmp_path / "far" / "jobs_list.txt", tmp_path / "near" / "jobs_list.txt"
+    far.parent.mkdir()
+    near.parent.mkdir()
+    _write_journal(far, (CALC, BLK_800))
+    _write_journal(near, (CALC - timedelta(hours=1), r"C:\b\14-1000-x480.blk"))
+    monkeypatch.setattr(disc_history, "files", lambda db: [str(far), str(near)])
+    mg._load_sum3d()
+    assert sorted(j.blank for j in mg._sum3d_cache[1]) == ["14-1000-x480", "14-800-x35"]
+
+    far.unlink()  # шара відпала: файла «немає», `files()` його не повертає
+    _write_journal(near, (CALC - timedelta(hours=1), r"C:\b\14-1000-x480.blk"), (CALC, r"C:\b\16-500-x2.blk"))
+    monkeypatch.setattr(disc_history, "files", lambda db: [str(near)])
+    with caplog.at_level("WARNING", logger=mg.__name__):
+        mg._load_sum3d()
+    assert sorted(j.blank for j in mg._sum3d_cache[1]) == ["14-1000-x480", "14-800-x35", "16-500-x2"]
+    assert "не прочитано" in caplog.text
+
+
+def test_unreadable_journal_keeps_the_last_snapshot_and_warns(real_loader, monkeypatch, caplog):
+    """Збій ще до читання (налаштування, тека) — сторож не падає, лишає
+    попередній знімок і пише WARNING (у проді рівень INFO, DEBUG не видно)."""
+    from app import log_throttle
+    from app.services import disc_history
+
+    kept = [_job(CALC, "14-1000-x480")]
+    monkeypatch.setattr(mg, "_sum3d_cache", (0.0, kept))
+    monkeypatch.setattr(log_throttle, "due", lambda key, **kw: 0)
+
+    def boom(db):
+        raise ValueError("налаштування зіпсовано")
+
+    monkeypatch.setattr(disc_history, "files", boom)
+    with caplog.at_level("WARNING", logger=mg.__name__):
+        mg._load_sum3d()
+    assert mg._sum3d_cache[1] == kept and mg._sum3d_busy is False
+    assert "Sum3D не прочитано" in caplog.text
+
+
+def _blocking_loader(monkeypatch):
+    """Підмінений прохід, що висить на шарі, доки тест не відпустить."""
+    import threading
+
+    entered, gate, threads = threading.Event(), threading.Event(), []
+
+    def slow_load(gen: int = 0):
+        threads.append(threading.current_thread().name)
+        entered.set()
+        gate.wait(5)
+
+    monkeypatch.setattr(mg, "_load_sum3d", slow_load)
+    return entered, gate, threads
+
+
+def test_request_never_waits_for_the_journal(real_loader, monkeypatch):
+    """Запит бере знімок одразу, без очікування; перечитує ОДИН фоновий потік,
+    навіть коли запитів багато, а шара висить."""
+    entered, gate, threads = _blocking_loader(monkeypatch)
+    began = time.monotonic()
+    for _ in range(5):
+        assert mg._sum3d_jobs() == []
+    assert time.monotonic() - began < 1.0  # жоден запит не чекав на прохід
+    assert entered.wait(2)
+    gate.set()
+    assert threads == ["kuubmill-guard-sum3d"]
+
+
+def test_hung_pass_is_replaced_after_the_deadline(real_loader, monkeypatch, caplog):
+    """Прохід висить понад `SUM3D_DEADLINE_SECONDS` (SMB без таймауту) —
+    починається новий, у лозі WARNING; зомбі, що прокинувся пізніше, не знімає
+    «зайнято» з нового проходу."""
+    from app import log_throttle
+
+    monkeypatch.setattr(log_throttle, "due", lambda key, **kw: 0)
+    entered, gate, threads = _blocking_loader(monkeypatch)
+    mg._sum3d_jobs()
+    assert entered.wait(2)
+    monkeypatch.setattr(mg, "_sum3d_since", time.monotonic() - mg.SUM3D_DEADLINE_SECONDS - 1)
+    entered.clear()
+    with caplog.at_level("WARNING", logger=mg.__name__):
+        mg._sum3d_jobs()
+    assert entered.wait(2) and len(threads) == 2
+    assert "висить" in caplog.text
+    gate.set()
+    # Зомбі першого проходу (gen 1) не має права зняти «зайнято» з другого (gen 2).
+    monkeypatch.setattr(mg, "_load_sum3d", _REAL_LOAD)
+    monkeypatch.setattr(mg, "_sum3d_busy", True)
+    monkeypatch.setattr(mg, "_sum3d_gen", 2)
+    from app.services import disc_history
+
+    monkeypatch.setattr(disc_history, "files", lambda db: [])
+    mg._load_sum3d(1)
+    assert mg._sum3d_busy is True
+    mg._load_sum3d(2)
+    assert mg._sum3d_busy is False
+
+
+def test_thread_refused_does_not_stick_busy(real_loader, monkeypatch, caplog):
+    """Windows не дала потоку — запит не падає, «зайнято» знімається, наступний
+    запит пробує знову."""
+    import threading
+
+    from app import log_throttle
+
+    monkeypatch.setattr(log_throttle, "due", lambda key, **kw: 0)
+
+    class Refused:
+        def __init__(self, *a, **kw):
+            pass
+
+        def start(self):
+            raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading, "Thread", Refused)
+    with caplog.at_level("WARNING", logger=mg.__name__):
+        assert mg._sum3d_jobs() == []
+    assert mg._sum3d_busy is False and "не запустився" in caplog.text
+
+
+def test_disc_with_underscore_gives_one_card_with_the_machine(db_session, tracks, sum3d_journal):
+    """Диск із `_` у назві (`pmma25_25-…`): ключ із журналу мусить збігтися з
+    ключем `.iso` верстата (`1_pmma25_25-…`), інакше дві картки і «Погодити
+    весь диск» на одній не покриває другу."""
+    from app.models import Machine
+
+    _lab(db_session, "pmma a2", "18-08-31", "42700")
+    sum3d_journal.append(_job(CALC, "pmma25_25-a1-x9"))
+    db_session.add(Machine(name="250-pmma", host="192.168.1.35", port=8765, created_at=CALC))
+    db_session.add(MachineReading(host="192.168.1.35-8765", captured_at=datetime(2026, 12, 2, 18, 30),
+                                  iso_name="1_pmma25_25-a1-x9_2026-12-02_18-08-31.iso"))
+    db_session.commit()
+    alerts = mg.all_alerts(db_session, datetime(2026, 12, 2, 18, 40), use_cache=False)
+    assert [(a.where, a.disc_key) for a in alerts] == [("250-pmma", "pmma25_25-a1-x9")]
+
+
+def test_calculation_without_parts_is_not_a_program(db_session, tracks, sum3d_journal):
+    """Обірваний прорахунок (жодної деталі в блоці) — не програма, картки немає."""
+    _lab(db_session, "1000", "18-08-31", "42662")
+    sum3d_journal.append(_job(CALC, "14-800-x35", items=0))
+    assert mg.all_alerts(db_session, CALC + timedelta(minutes=1), use_cache=False) == []
+
+
+_REAL_LOAD = mg._load_sum3d
