@@ -126,7 +126,7 @@
                             {% if machine.agent_version %}
                             <div class="mc-agent-ver mono{% if machine.id in agent_stale_ids(machines) %} is-stale{% endif %}"
                                  title="Версія агента на ПК верстата{% if machine.agent_version_at %}, відповів {{ machine.agent_version_at.strftime('%d.%m %H:%M') }}{% endif %}">
-                                агент {{ machine.agent_version }}{% if machine.id in agent_stale_ids(machines) %}<span class="mc-agent-stale"> · застарів</span>{% endif %}
+                                агент {{ machine.agent_version }}{% if machine.id in agent_stale_ids(machines) %} · застарів{% endif %}
                             </div>
                             {# Оновити агента звідси, без походу до верстата. Сервер сам
                                відмовить, якщо верстат фрезерує, агент ще старого зразка

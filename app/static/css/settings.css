@@ -980,9 +980,10 @@ main.setv2.scon:has(.scon-sec.is-shown[data-sec="machines"]){max-width:1500px}
 .setv2 .mc-table-scroll .fu-table input[name="host"]{min-width:136px}
 .setv2 .mc-table-scroll .fu-table input[name="port"]{min-width:72px}
 .setv2 .mc-table-scroll .fu-table input[name="rustdesk_id"]{min-width:118px}
-.setv2 .mc-table-scroll .fu-table input[name="agent_token"]{min-width:150px}
+.setv2 .mc-table-scroll .fu-table input[name="agent_token"]{min-width:190px}
 .setv2 .mc-table-scroll .fu-table input[name="password"]{min-width:110px}
-.setv2 .mc-agent-stale{display:block}
+/* «агент <версія>» влазить у 190 px рядком, « · застарів» переноситься нижче. */
+.setv2 .mc-table-scroll .mc-agent-ver{white-space:normal}
 /* Стрілки порядку верстатів. Вузькі й без рамки — це службова дія поруч із
    даними рядка, а не кнопка рівня «Зберегти». */
 .setv2 .fu-move{display:inline-flex;flex-direction:column;gap:2px;line-height:1}
