@@ -5,12 +5,12 @@
 
 * агент ЛИШЕ ЧИТАЄ (`agent/backup.go`): тека програми верстата → zip у
   відповідь, на диск верстата нічого не пишеться;
-* які теки копіювати — рішення людини: адмін KuubMill вписує їх тут, у коді
-  шляхів немає; порожній перелік — копії немає;
+* які теки копіювати: типові KuubMill підставляє сам (рішення власника
+  02.12.26, `equipment_agent_defaults`) — за системою верстата й лише ті, що
+  є на диску, раз на 14 днів, без сертифікатів, автокопія ввімкнена; адмін
+  може змінити теки чи вимкнути — рядок, що вже є, автомат не чіпає;
 * не під час фрезерування: копія йде лише коли табло каже «стоїть» або
   «завершено»; невідомий стан — теж «пізніше»;
-* вимкнено за замовчуванням; перший запуск — один верстат (250i-Sec), решта
-  вмикається лише рішенням власника;
 * отримане лягає в архів Ф3: основне сховище (`.kmill-part` → звірка →
   перейменування), дзеркало доганяє воркер файлів.
 
@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Equipment, EquipmentAgentCopy, FileReplica, Machine
 from app.services import equipment as eqs
+from app.services import equipment_agent_defaults as eqd
 from app.services import equipment_files as eqf
 
 logger = logging.getLogger(__name__)
@@ -48,7 +49,7 @@ CERT_EXT = (".pfx", ".der")
 COPY_STATES = frozenset({"idle", "done"})   # «стоїть» і «завершено» — не фрезерує
 MAX_FOLDERS = 20
 INTERVALS = (1, 7, 14, 30)
-DEFAULT_INTERVAL = 7
+DEFAULT_INTERVAL = eqd.DEFAULT_INTERVAL_DAYS   # 14 — рішення власника 02.12.26
 RETRY_AFTER = timedelta(minutes=30)
 LIST_TIMEOUT = 90
 CONNECT_TIMEOUT = 10
@@ -145,6 +146,10 @@ def save_config(db: Session, eq: Equipment, *, enabled: bool, folders_raw: str, 
         # Інший склад — інша копія: порівнювати з попередньою не можна.
         cfg.last_digest = ""
         cfg.last_cert_digest = ""
+        # Теки вписано руками — фільтр типового профілю до них не пасує
+        # (тека журналів зі «.zip» мовчки втратила б архіви).
+        cfg.system = ""
+        cfg.skip_ext = ""
     cfg.enabled = enabled
     cfg.folders = "\n".join(folders)
     cfg.with_certs = with_certs
@@ -235,9 +240,18 @@ def _get(target: Any, params: list[tuple[str, str]], *, stream: bool, timeout: A
     return resp
 
 
-def preview(target: Any, folders: list[str], *, with_certs: bool) -> dict[str, Any]:
+def _skip(cfg: Optional[EquipmentAgentCopy], *, certs: bool) -> str:
+    """Що агент має пропустити в основному архіві: фільтр профілю + сертифікати,
+    коли вони йдуть окремим архівом."""
+    parts = [p for p in ((cfg.skip_ext if cfg else "") or "").split(",") if p.strip()]
+    if certs:
+        parts += list(CERT_EXT)
+    return ",".join(dict.fromkeys(p.strip().lower() for p in parts))
+
+
+def preview(target: Any, folders: list[str], *, with_certs: bool, skip_ext: str = "") -> dict[str, Any]:
     """Що ввійшло б у копію — без читання вмісту (агент `list=1`)."""
-    resp = _get(target, _params(folders, listing=True), stream=False, timeout=LIST_TIMEOUT)
+    resp = _get(target, _params(folders, skip=skip_ext, listing=True), stream=False, timeout=LIST_TIMEOUT)
     try:
         data = resp.json()
     except ValueError:
@@ -410,7 +424,7 @@ def _copy(db: Session, eq: Equipment, cfg: EquipmentAgentCopy, folders: list[str
     if not ready:
         return Result("wait", f"Основне сховище «{main.name}»: {why}.")
     certs = ",".join(CERT_EXT)
-    jobs = [("params", "params", _params(folders, skip=certs if cfg.with_certs else ""), cfg.last_digest)]
+    jobs = [("params", "params", _params(folders, skip=_skip(cfg, certs=cfg.with_certs)), cfg.last_digest)]
     if cfg.with_certs:
         jobs.append(("certs", eqf.LICENSES, _params(folders, only=certs), cfg.last_cert_digest))
     parts: list[str] = []
@@ -514,13 +528,106 @@ def run_due(session_factory: Callable[[], Session], now: Optional[datetime] = No
     return tried
 
 
+# ── Типові теки ─────────────────────────────────────────────────────────────
+
+AUTO_RETRY = timedelta(hours=6)
+_auto_tried: dict[int, datetime] = {}
+_auto_lock = threading.Lock()
+
+
+def _list_files(target: Any) -> tuple[list[str], list[str], bool]:
+    from app.services import machine_files
+
+    try:
+        return machine_files.list_files(target)
+    except machine_files.AgentError as exc:
+        raise CopyError(f"Агент не дав перелік тек: {exc}.") from None
+
+
+ListFiles = Callable[[Any], tuple[list[str], list[str], bool]]
+
+
+def detect(db: Session, eq: Equipment, list_files: Optional[ListFiles] = None) -> eqd.Suggestion:
+    """Типові теки для цього верстата з ЖИВОГО переліку агента."""
+    target = target_for(db, eq)
+    roots, files, truncated = (list_files or _list_files)(target)
+    found = eqd.suggest(roots, files)
+    if found is None:
+        tail = " (перелік агента неповний)" if truncated else ""
+        raise CopyError("Систему верстата не впізнано — типових тек немає; впишіть теки руками" + tail + ".")
+    return found
+
+
+def apply_defaults(db: Session, eq: Equipment, found: eqd.Suggestion, *, user: Any = None,
+                   now: Optional[datetime] = None) -> EquipmentAgentCopy:
+    """Записати типові теки: автокопія ввімкнена, раз на 14 днів, без сертифікатів."""
+    now = now or datetime.now()
+    cfg = save_config(db, eq, enabled=True, folders_raw="\n".join(found.folders), with_certs=False,
+                      interval_days=eqd.DEFAULT_INTERVAL_DAYS, user=user, now=now)
+    cfg.system = found.system
+    cfg.skip_ext = found.skip_ext
+    db.flush()
+    return cfg
+
+
+def _auto_candidates(db: Session) -> list[int]:
+    have = set(db.scalars(select(EquipmentAgentCopy.equipment_id)))
+    out = []
+    for eq in db.scalars(select(Equipment).where(Equipment.machine_id.is_not(None))):
+        if eq.id in have or not eq.tracked or eq.status == "retired":
+            continue
+        machine = machine_of(db, eq)
+        if machine is None or not machine.enabled:
+            continue
+        out.append(eq.id)
+    return out
+
+
+def auto_configure(session_factory: Callable[[], Session], now: Optional[datetime] = None,
+                   list_files: Optional[ListFiles] = None,
+                   should_stop: Optional[Callable[[], bool]] = None) -> int:
+    """Прохід воркера: верстатам, у яких автокопії ще немає, — типові теки.
+
+    Рядок, що вже є (зокрема вимкнений адміном), не чіпається ніколи. Старий
+    агент, обрив чи невпізнана система — спроба знову не раніше AUTO_RETRY."""
+    now = now or datetime.now()
+    with session_factory() as db:
+        ids = _auto_candidates(db)
+    made = 0
+    for eq_id in ids:
+        if should_stop is not None and should_stop():
+            break
+        with _auto_lock:
+            last = _auto_tried.get(eq_id)
+            if last is not None and now - last < AUTO_RETRY:
+                continue
+            _auto_tried[eq_id] = now
+        try:
+            with session_factory() as db:
+                eq = db.get(Equipment, eq_id)
+                if eq is None or config_of(db, eq_id) is not None:
+                    continue
+                found = detect(db, eq, list_files=list_files)
+                apply_defaults(db, eq, found, now=now)
+                db.commit()
+            made += 1
+            logger.info("Автокопія агентом e%s: типові теки (%s): %s", eq_id, found.title, "; ".join(found.folders))
+        except CopyError as exc:
+            logger.info("Автокопія агентом e%s: типових тек не задано — %s", eq_id, exc)
+        except Exception:
+            logger.exception("Автокопія агентом e%s: типові теки не записано", eq_id)
+    return made
+
+
 def view(db: Session, eq: Equipment) -> dict[str, Any]:
     cfg = config_of(db, eq.id)
     return {
         "cfg": cfg,
+        "system_title": eqd.TITLES.get(cfg.system, "") if cfg and cfg.system else "",
         "folders": folders_of(cfg),
         "running": is_running(eq.id),
         "intervals": INTERVALS,
+        "default_interval": DEFAULT_INTERVAL,
         "last_states": LAST_STATES,
         "has_machine": eq.machine_id is not None,
         "next_at": (cfg.last_ok_at + timedelta(days=cfg.interval_days)) if cfg and cfg.enabled and cfg.last_ok_at else None,
@@ -530,5 +637,5 @@ def view(db: Session, eq: Equipment) -> dict[str, Any]:
 __all__ = [
     "CopyError", "Result", "config_of", "folders_of", "parse_folders", "save_config", "can_copy_now",
     "preview", "fetch_archive", "verify_archive", "copy_now", "run_one", "start", "due", "run_due",
-    "is_running", "view",
+    "is_running", "view", "detect", "apply_defaults", "auto_configure",
 ]

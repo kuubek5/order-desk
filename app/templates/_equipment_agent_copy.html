@@ -1,5 +1,6 @@
-{# Автокопія тек програми верстата агентом (Ф4). Агент лише читає; теки задає
-   адмін KuubMill; копія не йде під час фрезерування. Свапається сам по собі
+{# Автокопія тек програми верстата агентом (Ф4). Агент лише читає; типові теки
+   KuubMill підставляє сам за системою верстата (лише наявні), адмін KuubMill
+   може змінити; копія не йде під час фрезерування. Свапається сам по собі
    (outerHTML), поки копія йде — опитує себе раз на 3 с. #}
 {% set ac = agent_copy %}
 {% set cfg = ac.cfg %}
@@ -24,9 +25,16 @@
     {% if ac.error %}<p class="eqp-err" role="alert">{{ ac.error }}</p>{% endif %}
 
     {% if ac.folders %}
+    {% if cfg and cfg.system == 'smartcontrol' %}
+    <p class="eqp-dim eqp-small">Типові теки · {{ ac.system_title }} · лише налаштування, без самої програми й картинок. Це додатковий захист, не повна копія: повну робить SmartControl на верстаті (Service UI → Maintenance → Backup → «Create backup»), відновлює виробник саме з неї — файл покладіть у «Файли й копії».</p>
+    {% elif cfg and cfg.system == 'remicore' %}
+    <p class="eqp-dim eqp-small">Типові теки · {{ ac.system_title }} · цілком, як велить виробник: відновлення — скопіювати ці теки назад.</p>
+    {% endif %}
     <ul class="eqp-agc-dirs eqp-mono eqp-small">{% for f in ac.folders %}<li>{{ f }}</li>{% endfor %}</ul>
-    {% else %}
+    {% elif cfg %}
     <p class="eqp-dim">Тек для копії не задано — копія не робиться.{% if not ac.can_paths %} Їх вписує адмін KuubMill з цього ПК.{% endif %}</p>
+    {% else %}
+    <p class="eqp-dim">Типові теки KuubMill підставить сам, щойно агент верстата покаже свої теки (потрібен новий агент).</p>
     {% endif %}
 
     {% if ac.preview %}
@@ -51,14 +59,17 @@
             <label class="eqp-f"><span>Теки на ПК верстата — по одній у рядку</span>
                 <textarea class="eqp-in eqp-mono" name="folders" rows="4" placeholder="C:\ProgramData\imes-icore\…">{{ ac.folders|join('\n') }}</textarea></label>
             <p class="eqp-dim eqp-small">Агент візьме лише теки програми верстата (imes-icore, RemiCORE…). Чужу теку він відхилить увесь запит.</p>
-            <label class="eqp-check"><input type="checkbox" name="with_certs" value="yes"{% if not cfg or cfg.with_certs %} checked{% endif %}> сертифікати (.pfx, .der) — окремим архівом у «Ліцензії й ключі»</label>
+            <label class="eqp-check"><input type="checkbox" name="with_certs" value="yes"{% if cfg and cfg.with_certs %} checked{% endif %}> сертифікати (.pfx, .der) — окремим архівом у «Ліцензії й ключі»</label>
             <label class="eqp-f"><span>Як часто</span>
                 <select class="eqp-in" name="interval_days">
-                    {% for d in ac.intervals %}<option value="{{ d }}"{% if (cfg.interval_days if cfg else 7) == d %} selected{% endif %}>раз на {{ d }} дн.</option>{% endfor %}
+                    {% for d in ac.intervals %}<option value="{{ d }}"{% if (cfg.interval_days if cfg else ac.default_interval) == d %} selected{% endif %}>раз на {{ d }} дн.</option>{% endfor %}
                 </select></label>
             <label class="eqp-check"><input type="checkbox" name="enabled" value="yes"{% if cfg and cfg.enabled %} checked{% endif %}> автокопія за розкладом (не під час фрезерування)</label>
             <input type="hidden" name="sent" value="yes">
-            <div class="eqp-drawer-foot"><button type="submit" class="eqp-btn eqp-sm">Зберегти</button></div>
+            <div class="eqp-drawer-foot">
+                <button type="submit" class="eqp-btn eqp-sm">Зберегти</button>
+                <button type="button" class="eqp-btn eqp-sm eqp-ghost" hx-post="/equipment/{{ eq.id }}/agent-copy/defaults" hx-target="#eqp-agent-copy" hx-swap="outerHTML" data-kload="self" title="Агент перелічить теки, KuubMill впізнає систему верстата й підставить лише наявні">Підставити типові</button>
+            </div>
         </form>
     </details>
     {% endif %}

@@ -1201,13 +1201,18 @@ EQUIPMENT_AGENT_COPY_INTERVAL_SECONDS = 600.0
 
 def _equipment_agent_copy_worker(stop_event: Event) -> None:
     """Автокопія тек програми верстата агентом (Ф4, `equipment_agent_copy`):
-    лише ввімкнені адміном, лише коли настав час і верстат не фрезерує.
+    верстатам без налаштування — типові теки за їхньою системою (власник
+    02.12.26), далі ввімкнені копії, коли настав час і верстат не фрезерує.
     Агент лише читає; архів лягає в сховища Ф3."""
     from app.services import equipment_agent_copy
 
     if stop_event.wait(EQUIPMENT_AGENT_COPY_INITIAL_DELAY_SECONDS):
         return
     while not stop_event.is_set():
+        try:
+            equipment_agent_copy.auto_configure(SessionLocal, should_stop=stop_event.is_set)
+        except Exception:  # noqa: BLE001 — типові теки не валять застосунок
+            logger.exception("Автокопія агентом: типові теки не підставлено")
         try:
             equipment_agent_copy.run_due(SessionLocal, should_stop=stop_event.is_set)
         except Exception:  # noqa: BLE001 — копія верстата не валить застосунок

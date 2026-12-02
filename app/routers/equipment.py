@@ -51,6 +51,7 @@ from app.routers import deps as _deps
 from app.routers.section_gate import admin_banner, blocked_response
 from app.services import equipment as eqs
 from app.services import equipment_agent_copy as eqac
+from app.services import equipment_agent_defaults as eqd
 from app.services import equipment_files as eqf
 from app.services import equipment_plan as eqp
 from app.services import equipment_runtime as eqrt
@@ -907,10 +908,32 @@ def post_agent_copy_preview(request: Request, eq_id: int, db: Session = Depends(
     if not folders:
         return _agent_block(request, db, user, level, eq, error="Тек для копії не задано.")
     try:
-        found = eqac.preview(eqac.target_for(db, eq), folders, with_certs=bool(cfg and cfg.with_certs))
+        found = eqac.preview(eqac.target_for(db, eq), folders, with_certs=bool(cfg and cfg.with_certs),
+                             skip_ext=(cfg.skip_ext if cfg else "") or "")
     except eqac.CopyError as exc:
         return _agent_block(request, db, user, level, eq, error=str(exc))
     return _agent_block(request, db, user, level, eq, preview=found)
+
+
+@router.post("/equipment/{eq_id}/agent-copy/defaults", response_class=HTMLResponse)
+def post_agent_copy_defaults(request: Request, eq_id: int, db: Session = Depends(get_db)):
+    """«Підставити типові»: агент перелічує файли, KuubMill впізнає систему
+    верстата й записує лише наявні теки (те саме, що робить воркер сам)."""
+    try:
+        eq = _equipment(db, eq_id)
+        user, level = _gate(request, db, eqs.ADMIN)
+        _kuubmill_admin(request, db, user)
+    except _Stop as stop:
+        return stop.response
+    try:
+        found = eqac.detect(db, eq)
+        eqac.apply_defaults(db, eq, found, user=user)
+    except eqac.CopyError as exc:
+        db.rollback()
+        return _agent_block(request, db, user, level, eq, error=str(exc))
+    db.commit()
+    return _agent_block(request, db, user, level, eq, headers=_toast_headers(
+        f"Типові теки ({found.title}): {len(found.folders)}, раз на {eqd.DEFAULT_INTERVAL_DAYS} дн."))
 
 
 @router.post("/equipment/{eq_id}/agent-copy/run", response_class=HTMLResponse)

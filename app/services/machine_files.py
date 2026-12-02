@@ -92,6 +92,16 @@ def fetch_tops(target: Any) -> dict[str, list[str]]:
     return {mask(str(parent)): [mask(str(n)) for n in names] for parent, names in tops.items()}
 
 
+def list_files(target: Any) -> tuple[list[str], list[str], bool]:
+    """Сирий перелік для коду (не для людини): теки програми, шляхи файлів і
+    чи все влізло. Шляхи НЕ маскуються — вони йдуть у запит агенту, а не на
+    екран; показувати їх людині — лише через `mask`."""
+    data = _get(target, "/discover", {}, LIST_TIMEOUT)
+    roots = [str(r) for r in data.get("roots") or []]
+    files = [str(f.get("path") or "") for f in data.get("files") or [] if isinstance(f, dict)]
+    return roots, [p for p in files if p], bool(data.get("truncated"))
+
+
 def _ext(path: str) -> str:
     name = path.replace("/", "\\").rsplit("\\", 1)[-1]
     return ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""

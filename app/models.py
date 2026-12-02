@@ -2387,9 +2387,10 @@ class EquipmentAgentCopy(Base):
     """Автокопія тек програми верстата агентом (Ф4, рішення власника 01.12.26).
 
     Агент лише читає: KuubMill просить `/backup` з переліком тек, отримує zip і
-    кладе його в архів Ф3 (основне сховище → дзеркало). Перелік тек — рішення
-    людини (адмін), не вшитий у код: порожній перелік = копія не робиться.
-    Вимкнено за замовчуванням; перший запуск — один верстат."""
+    кладе його в архів Ф3 (основне сховище → дзеркало). Рядок без людини
+    створює сам KuubMill (рішення власника 02.12.26): типові теки за системою
+    верстата, лише ті, що є на диску (`equipment_agent_defaults`); адмін може
+    їх змінити чи вимкнути — рядок, що вже є, автомат не чіпає."""
 
     __tablename__ = "equipment_agent_copies"
 
@@ -2401,6 +2402,10 @@ class EquipmentAgentCopy(Base):
     # Сертифікати (.pfx/.der) — окремим архівом у «Ліцензії й ключі».
     with_certs: Mapped[bool] = mapped_column(default=True, server_default="1")
     interval_days: Mapped[int] = mapped_column(default=7, server_default="7")
+    # Чиїм профілем заповнено теки («smartcontrol» / «remicore»); порожньо — руками.
+    system: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    # Розширення, яких не брати («.dll,.exe,…»): налаштування без самої програми.
+    skip_ext: Mapped[str] = mapped_column(String(400), default="", server_default="")
     last_try_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
     last_ok_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
     # ok / same / wait / error
