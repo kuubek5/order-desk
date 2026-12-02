@@ -2381,3 +2381,34 @@ class EquipmentFileEvent(Base):
     action: Mapped[str] = mapped_column(String(12))
     at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=datetime.now)
     detail: Mapped[str] = mapped_column(String(300), default="", server_default="")
+
+
+class EquipmentAgentCopy(Base):
+    """Автокопія тек програми верстата агентом (Ф4, рішення власника 01.12.26).
+
+    Агент лише читає: KuubMill просить `/backup` з переліком тек, отримує zip і
+    кладе його в архів Ф3 (основне сховище → дзеркало). Перелік тек — рішення
+    людини (адмін), не вшитий у код: порожній перелік = копія не робиться.
+    Вимкнено за замовчуванням; перший запуск — один верстат."""
+
+    __tablename__ = "equipment_agent_copies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), unique=True)
+    enabled: Mapped[bool] = mapped_column(default=False, server_default="0")
+    # Абсолютні шляхи на ПК верстата, по одному в рядку.
+    folders: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Сертифікати (.pfx/.der) — окремим архівом у «Ліцензії й ключі».
+    with_certs: Mapped[bool] = mapped_column(default=True, server_default="1")
+    interval_days: Mapped[int] = mapped_column(default=7, server_default="7")
+    last_try_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
+    last_ok_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
+    # ok / same / wait / error
+    last_state: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    last_note: Mapped[str] = mapped_column(String(400), default="", server_default="")
+    # Відбиток складу копії (sha256 від переліку «шлях+sha256» файлів):
+    # незмінна тека не плодить нову версію щотижня.
+    last_digest: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    last_cert_digest: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
+    updated_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)

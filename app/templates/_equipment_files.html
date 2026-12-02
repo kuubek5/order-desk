@@ -48,6 +48,7 @@
 
     {% if can_files %}
     <div class="eqp-stack">
+        {% if agent_copy %}{% include "_equipment_agent_copy.html" %}{% endif %}
         <section class="eqp-card eqp-sec">
             <h3>Додати файл <small>до {{ max_upload_gb }} ГБ через браузер</small></h3>
             {% if storages %}

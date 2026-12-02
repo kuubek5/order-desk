@@ -359,3 +359,7 @@ POST /equipment/storage/{storage_id}/check
 POST /equipment/storage/{storage_id}/enabled
 POST /equipment/{eq_id}/files
 POST /equipment/{eq_id}/inbox
+GET /equipment/{eq_id}/agent-copy
+POST /equipment/{eq_id}/agent-copy
+POST /equipment/{eq_id}/agent-copy/preview
+POST /equipment/{eq_id}/agent-copy/run

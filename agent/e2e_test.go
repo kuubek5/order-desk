@@ -12,6 +12,7 @@ package main
 // 127.0.0.1 (без запиту брандмауера) і з власною текою LOCALAPPDATA.
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -21,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -247,4 +249,134 @@ func e2eKillUnder(dir string) {
 	script := "Get-Process kmill-agent -ErrorAction SilentlyContinue | " +
 		"Where-Object { $_.Path -like '" + strings.ReplaceAll(dir, "'", "''") + `\*' } | Stop-Process -Force`
 	_ = exec.Command("powershell", "-NoProfile", "-Command", script).Run()
+}
+
+// Наскрізна копія тек програми верстата (/backup): справжній процес, справжній
+// HTTP із таймаутом запису сервера, справжнє спільне читання файлів.
+func TestE2EBackup(t *testing.T) {
+	work, err := os.MkdirTemp("", "kmill-e2e-backup-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(work)
+	installed := filepath.Join(work, "installed")
+	programData := filepath.Join(work, "programdata")
+	machine := filepath.Join(programData, "imes-icore", "SmartControl")
+	files := map[string]string{
+		filepath.Join(machine, "Server", "Lib", "ParamSet.ini"): "spindle=42\r\n",
+		filepath.Join(machine, "cert.pfx"):                      "KEY",
+		filepath.Join(machine, "logs", "Server.log"):            strings.Repeat("line\r\n", 50000),
+	}
+	for path, body := range files {
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outside := filepath.Join(work, "Users", "private.txt")
+	_ = os.MkdirAll(filepath.Dir(outside), 0755)
+	_ = os.WriteFile(outside, []byte("no"), 0644)
+	stamps := map[string]time.Time{}
+	for path := range files {
+		info, _ := os.Stat(path)
+		stamps[path] = info.ModTime()
+	}
+	if err := os.MkdirAll(installed, 0755); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(installed, "kmill-agent.exe")
+	e2eBuild(t, exe, "e2e-backup", 100)
+	cfg := fmt.Sprintf(`{"bind":"127.0.0.1:%s","token":"%s","display":0,"name":"e2e"}`, e2ePort, e2eToken)
+	if err := os.WriteFile(filepath.Join(installed, "agent.json"), []byte(cfg), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-serve")
+	cmd.Dir = installed
+	cmd.Env = append(os.Environ(), "LOCALAPPDATA="+filepath.Join(work, "local"), "ProgramData="+programData)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cmd.Process.Kill()
+		e2eKillUnder(work)
+		time.Sleep(time.Second)
+	}()
+	e2eWait(t, "агент піднявся", 20*time.Second, func(s map[string]interface{}) bool { return s["version"] == "e2e-backup" })
+
+	get := func(query string, token string) (int, []byte) {
+		req, _ := http.NewRequest("GET", "http://127.0.0.1:"+e2ePort+"/backup?"+query, nil)
+		req.Header.Set("X-Agent-Token", token)
+		resp, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
+		if err != nil {
+			t.Fatalf("/backup: %v", err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, body
+	}
+	q := func(paths ...string) string {
+		v := url.Values{}
+		for _, p := range paths {
+			v.Add("path", p)
+		}
+		return v.Encode()
+	}
+
+	if code, _ := get(q(machine), "wrong"); code != http.StatusForbidden {
+		t.Fatalf("чужий токен: %d", code)
+	}
+	if code, _ := get(q(machine, outside), e2eToken); code != http.StatusForbidden {
+		t.Fatalf("шлях поза теками програми мусить відмовити весь запит: %d", code)
+	}
+	if code, _ := get(q(installed), e2eToken); code != http.StatusForbidden {
+		t.Fatalf("власна тека агента: %d", code)
+	}
+	code, body := get(q(machine)+"&list=1", e2eToken)
+	var listed map[string]interface{}
+	_ = json.Unmarshal(body, &listed)
+	if code != http.StatusOK || listed["count"] != float64(3) {
+		t.Fatalf("list: %d %s", code, body)
+	}
+	code, body = get(q(machine)+"&skip=.pfx", e2eToken)
+	if code != http.StatusOK {
+		t.Fatalf("копія: %d %s", code, body)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatalf("архів: %v", err)
+	}
+	names := map[string]bool{}
+	var manifest map[string]interface{}
+	for _, f := range zr.File {
+		names[f.Name] = true
+		if f.Name == "kmill-backup.json" {
+			rc, _ := f.Open()
+			_ = json.NewDecoder(rc).Decode(&manifest)
+			rc.Close()
+		}
+	}
+	if manifest["complete"] != true || len(manifest["files"].([]interface{})) != 2 {
+		t.Fatalf("маніфест: %v", manifest)
+	}
+	for name := range names {
+		if strings.HasSuffix(name, ".pfx") {
+			t.Fatal("skip=.pfx не спрацював")
+		}
+	}
+	for path, before := range stamps {
+		info, err := os.Stat(path)
+		if err != nil || !info.ModTime().Equal(before) {
+			t.Fatalf("копія зачепила файл верстата %s", path)
+		}
+	}
+	entries, _ := os.ReadDir(machine)
+	if len(entries) != 3 { // Server, cert.pfx, logs — і нічого нового
+		var got []string
+		for _, e := range entries {
+			got = append(got, e.Name())
+		}
+		t.Fatalf("у теці верстата щось з'явилось: %v", got)
+	}
 }

@@ -47,8 +47,10 @@ from app.routers.deps import (
     open_folder_response,
     templates,
 )
+from app.routers import deps as _deps
 from app.routers.section_gate import admin_banner, blocked_response
 from app.services import equipment as eqs
+from app.services import equipment_agent_copy as eqac
 from app.services import equipment_files as eqf
 from app.services import equipment_plan as eqp
 from app.services import equipment_runtime as eqrt
@@ -218,6 +220,8 @@ def _pane_context(request: Request, db: Session, user: User, level: str,
             "max_upload_gb": eqf.MAX_UPLOAD_BYTES // 1024 ** 3,
             "size_text": eqf.size_text,
         })
+        if eq.machine_id and eqs.allows(level, eqs.FILES):
+            ctx.update(_agent_ctx(request, db, user, level, eq))
     if tab == "storage":
         ctx.update({
             "all_storages": eqf.storages(db, enabled_only=False),
@@ -819,6 +823,111 @@ def post_file_open(request: Request, file_id: int, db: Session = Depends(get_db)
         return Response(status_code=409, headers=_toast_headers("Звіреної копії зараз не видно.", "error"))
     return open_folder_response(request, db, path.parent, opener=open_folder_in_explorer,
                                 log_label="equipment file")
+
+
+# ── Автокопія агентом (Ф4) ──────────────────────────────────────────────────
+
+
+def _agent_ctx(request: Request, db: Session, user: User, level: str, eq: Equipment, *,
+               preview: Optional[dict] = None, error: str = "") -> dict:
+    ac = eqac.view(db, eq)
+    ac.update({
+        "preview": preview,
+        "error": error,
+        "can_run": eqs.allows(level, eqs.ADMIN),
+        "can_paths": getattr(user, "role", None) == eqs.KUUBMILL_ADMIN and is_trusted_request(request, db),
+    })
+    return {"agent_copy": ac, "size_text": eqf.size_text}
+
+
+def _agent_block(request: Request, db: Session, user: User, level: str, eq: Equipment, *,
+                 preview: Optional[dict] = None, error: str = "", headers: Optional[dict] = None) -> HTMLResponse:
+    ctx = {"request": request, "eq": eq, **_agent_ctx(request, db, user, level, eq, preview=preview, error=error)}
+    response = templates.TemplateResponse(request, "_equipment_agent_copy.html", ctx)
+    for key, value in (headers or {}).items():
+        response.headers[key] = value
+    return response
+
+
+@router.get("/equipment/{eq_id}/agent-copy", response_class=HTMLResponse)
+def get_agent_copy(request: Request, eq_id: int, was: int = 0, db: Session = Depends(get_db)):
+    """Блок автокопії; поки копія йде, він опитує себе. Щойно скінчилась —
+    уся панель (з'явився новий файл у списку)."""
+    try:
+        eq = _equipment(db, eq_id)
+        user, level = _gate(request, db, eqs.FILES)
+    except _Stop as stop:
+        return stop.response
+    if was and not eqac.is_running(eq.id):
+        cfg = eqac.config_of(db, eq.id)
+        note = cfg.last_note if cfg else ""
+        failed = cfg is not None and cfg.last_state in ("error", "wait")
+        return _pane(request, db, user, level, eq, "files", headers={
+            "HX-Retarget": "#eqp-pane", "HX-Reswap": "innerHTML",
+            **_toast_headers(f"Автокопія: {note}" if note else "Автокопія завершилась.",
+                             "error" if failed else "success"),
+        })
+    return _agent_block(request, db, user, level, eq)
+
+
+@router.post("/equipment/{eq_id}/agent-copy", response_class=HTMLResponse)
+def post_agent_copy(request: Request, eq_id: int, folders: str = Form(""), with_certs: str = Form(""),
+                    interval_days: int = Form(eqac.DEFAULT_INTERVAL), enabled: str = Form(""),
+                    db: Session = Depends(get_db)):
+    """Теки й розклад — лише адмін KuubMill з довіреної адреси (це теки на ПК верстата).
+    Галочки шлють `yes`; форма завжди шле всі поля разом."""
+    try:
+        eq = _equipment(db, eq_id)
+        user, level = _gate(request, db, eqs.ADMIN)
+        _kuubmill_admin(request, db, user)
+    except _Stop as stop:
+        return stop.response
+    try:
+        cfg = eqac.save_config(db, eq, enabled=enabled == "yes", folders_raw=folders,
+                               with_certs=with_certs == "yes", interval_days=interval_days, user=user)
+    except eqac.CopyError as exc:
+        db.rollback()
+        return _agent_block(request, db, user, level, eq, error=str(exc))
+    db.commit()
+    return _agent_block(request, db, user, level, eq, headers=_toast_headers(
+        "Автокопію збережено: " + ("за розкладом, не під час фрезерування." if cfg.enabled else "лише кнопкою.")))
+
+
+@router.post("/equipment/{eq_id}/agent-copy/preview", response_class=HTMLResponse)
+def post_agent_copy_preview(request: Request, eq_id: int, db: Session = Depends(get_db)):
+    """«Що ввійде»: агент лише перелічує файли, вмісту не читає."""
+    try:
+        eq = _equipment(db, eq_id)
+        user, level = _gate(request, db, eqs.ADMIN)
+        _kuubmill_admin(request, db, user)
+    except _Stop as stop:
+        return stop.response
+    cfg = eqac.config_of(db, eq.id)
+    folders = eqac.folders_of(cfg)
+    if not folders:
+        return _agent_block(request, db, user, level, eq, error="Тек для копії не задано.")
+    try:
+        found = eqac.preview(eqac.target_for(db, eq), folders, with_certs=bool(cfg and cfg.with_certs))
+    except eqac.CopyError as exc:
+        return _agent_block(request, db, user, level, eq, error=str(exc))
+    return _agent_block(request, db, user, level, eq, preview=found)
+
+
+@router.post("/equipment/{eq_id}/agent-copy/run", response_class=HTMLResponse)
+def post_agent_copy_run(request: Request, eq_id: int, db: Session = Depends(get_db)):
+    """«Копіювати зараз» — окремим потоком; блок далі опитує себе сам."""
+    try:
+        eq = _equipment(db, eq_id)
+        user, level = _gate(request, db, eqs.ADMIN)
+    except _Stop as stop:
+        return stop.response
+    if not eqac.folders_of(eqac.config_of(db, eq.id)):
+        return _agent_block(request, db, user, level, eq, error="Тек для копії не задано.")
+    # Фабрика сесій — з модуля deps у момент виклику (тести підміняють саме її).
+    started = eqac.start(lambda: _deps.SessionLocal(), eq.id, user.id)
+    return _agent_block(request, db, user, level, eq, headers=_toast_headers(
+        "Копію почато: агент читає теки, KuubMill звіряє й кладе в сховища." if started
+        else "Копія вже йде.", "success" if started else "error"))
 
 
 # ── Сховища, вхідна тека, правило зберігання ───────────────────────────────

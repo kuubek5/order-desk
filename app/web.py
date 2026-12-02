@@ -1195,6 +1195,27 @@ def _equipment_files_worker(stop_event: Event) -> None:
             return
 
 
+EQUIPMENT_AGENT_COPY_INITIAL_DELAY_SECONDS = 300.0
+EQUIPMENT_AGENT_COPY_INTERVAL_SECONDS = 600.0
+
+
+def _equipment_agent_copy_worker(stop_event: Event) -> None:
+    """Автокопія тек програми верстата агентом (Ф4, `equipment_agent_copy`):
+    лише ввімкнені адміном, лише коли настав час і верстат не фрезерує.
+    Агент лише читає; архів лягає в сховища Ф3."""
+    from app.services import equipment_agent_copy
+
+    if stop_event.wait(EQUIPMENT_AGENT_COPY_INITIAL_DELAY_SECONDS):
+        return
+    while not stop_event.is_set():
+        try:
+            equipment_agent_copy.run_due(SessionLocal, should_stop=stop_event.is_set)
+        except Exception:  # noqa: BLE001 — копія верстата не валить застосунок
+            logger.exception("Автокопія агентом: прохід не вдався")
+        if stop_event.wait(EQUIPMENT_AGENT_COPY_INTERVAL_SECONDS):
+            return
+
+
 MAIL_LINKS_INITIAL_DELAY_SECONDS = 45.0
 MAIL_LINKS_INTERVAL_SECONDS = 60.0
 
@@ -1650,6 +1671,7 @@ async def lifespan(_: FastAPI):
         _BackgroundWorker("kuubmill-decisions", _decisions_worker),
         _BackgroundWorker("kuubmill-equipment-runtime", _equipment_runtime_worker),
         _BackgroundWorker("kuubmill-equipment-files", _equipment_files_worker),
+        _BackgroundWorker("kuubmill-equipment-agent-copy", _equipment_agent_copy_worker),
     ]
     for w in workers:
         w.start()

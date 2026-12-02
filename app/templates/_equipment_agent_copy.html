@@ -1,0 +1,66 @@
+{# Автокопія тек програми верстата агентом (Ф4). Агент лише читає; теки задає
+   адмін KuubMill; копія не йде під час фрезерування. Свапається сам по собі
+   (outerHTML), поки копія йде — опитує себе раз на 3 с. #}
+{% set ac = agent_copy %}
+{% set cfg = ac.cfg %}
+<section class="eqp-card eqp-sec" id="eqp-agent-copy"
+    {% if ac.running %}hx-get="/equipment/{{ eq.id }}/agent-copy?was=1" hx-trigger="every 3s [!document.hidden]" hx-swap="outerHTML"{% endif %}>
+    <h3>Автокопія агентом <small>агент лише читає теки програми верстата</small></h3>
+    {% if not ac.has_machine %}
+    <p class="eqp-dim">Обладнання не прив'язане до верстата KuubMill — агента немає.</p>
+    {% else %}
+    <div class="eqp-agc-state">
+        {% if ac.running %}<span class="eqp-tag eqp-warn">копіюється…</span>
+        {% elif cfg and cfg.enabled %}<span class="eqp-tag eqp-ok">увімкнено · раз на {{ cfg.interval_days }} дн.</span>
+        {% else %}<span class="eqp-tag eqp-mute">вимкнено</span>{% endif %}
+        {% if cfg and cfg.last_try_at %}
+        <span class="eqp-tag {% if cfg.last_state in ('ok', 'same') %}eqp-ok{% elif cfg.last_state == 'wait' %}eqp-warn{% else %}eqp-bad{% endif %}">{{ ac.last_states.get(cfg.last_state, cfg.last_state) }}</span>
+        {% endif %}
+    </div>
+    {% if cfg and cfg.last_try_at %}
+    <p class="eqp-note eqp-mono eqp-small">Остання спроба {{ cfg.last_try_at.strftime('%d.%m %H:%M') }}{% if cfg.last_ok_at %} · вдала {{ cfg.last_ok_at.strftime('%d.%m %H:%M') }}{% endif %}{% if ac.next_at %} · наступна ≈ {{ ac.next_at.strftime('%d.%m') }}{% endif %}</p>
+    {% if cfg.last_note %}<p class="eqp-note">{{ cfg.last_note }}</p>{% endif %}
+    {% endif %}
+    {% if ac.error %}<p class="eqp-err" role="alert">{{ ac.error }}</p>{% endif %}
+
+    {% if ac.folders %}
+    <ul class="eqp-agc-dirs eqp-mono eqp-small">{% for f in ac.folders %}<li>{{ f }}</li>{% endfor %}</ul>
+    {% else %}
+    <p class="eqp-dim">Тек для копії не задано — копія не робиться.{% if not ac.can_paths %} Їх вписує адмін KuubMill з цього ПК.{% endif %}</p>
+    {% endif %}
+
+    {% if ac.preview %}
+    <div class="eqp-agc-prev">
+        <b>Увійде в копію:</b> {{ ac.preview.count }} файлів, {{ size_text(ac.preview.bytes) }}{% if ac.preview.certs %} + сертифікатів {{ ac.preview.certs }} (окремо, «Ліцензії й ключі»){% endif %}
+        <div class="eqp-mono eqp-small eqp-dim">{% for ext, n in ac.preview.by_ext %}{{ ext }} {{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</div>
+        {% for s in ac.preview.skipped %}<div class="eqp-small eqp-dim">пропуск: {{ s }}</div>{% endfor %}
+    </div>
+    {% endif %}
+
+    {% if ac.can_run and ac.folders and not ac.running %}
+    <div class="eqp-drawer-foot">
+        <button type="button" class="eqp-btn eqp-sm" hx-post="/equipment/{{ eq.id }}/agent-copy/run" hx-target="#eqp-agent-copy" hx-swap="outerHTML" data-kload="self">Копіювати зараз</button>
+        {% if ac.can_paths %}<button type="button" class="eqp-btn eqp-sm eqp-ghost" hx-post="/equipment/{{ eq.id }}/agent-copy/preview" hx-target="#eqp-agent-copy" hx-swap="outerHTML" data-kload="self">Що ввійде</button>{% endif %}
+    </div>
+    {% endif %}
+
+    {% if ac.can_paths %}
+    <details class="eqp-agc-set"{% if not ac.folders %} open{% endif %}>
+        <summary>Налаштувати</summary>
+        <form class="eqp-form" hx-post="/equipment/{{ eq.id }}/agent-copy" hx-target="#eqp-agent-copy" hx-swap="outerHTML">
+            <label class="eqp-f"><span>Теки на ПК верстата — по одній у рядку</span>
+                <textarea class="eqp-in eqp-mono" name="folders" rows="4" placeholder="C:\ProgramData\imes-icore\…">{{ ac.folders|join('\n') }}</textarea></label>
+            <p class="eqp-dim eqp-small">Агент візьме лише теки програми верстата (imes-icore, RemiCORE…). Чужу теку він відхилить увесь запит.</p>
+            <label class="eqp-check"><input type="checkbox" name="with_certs" value="yes"{% if not cfg or cfg.with_certs %} checked{% endif %}> сертифікати (.pfx, .der) — окремим архівом у «Ліцензії й ключі»</label>
+            <label class="eqp-f"><span>Як часто</span>
+                <select class="eqp-in" name="interval_days">
+                    {% for d in ac.intervals %}<option value="{{ d }}"{% if (cfg.interval_days if cfg else 7) == d %} selected{% endif %}>раз на {{ d }} дн.</option>{% endfor %}
+                </select></label>
+            <label class="eqp-check"><input type="checkbox" name="enabled" value="yes"{% if cfg and cfg.enabled %} checked{% endif %}> автокопія за розкладом (не під час фрезерування)</label>
+            <input type="hidden" name="sent" value="yes">
+            <div class="eqp-drawer-foot"><button type="submit" class="eqp-btn eqp-sm">Зберегти</button></div>
+        </form>
+    </details>
+    {% endif %}
+    {% endif %}
+</section>

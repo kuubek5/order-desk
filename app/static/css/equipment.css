@@ -269,3 +269,12 @@ textarea.eqp-in{resize:vertical}
   .eqp-reg{grid-template-columns:1fr}
   .eqp-reg-a{justify-content:flex-start}
 }
+
+/* Ф4 — автокопія агентом (_equipment_agent_copy.html) */
+.eqp-agc-state{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.eqp-agc-dirs{list-style:none;margin:6px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--well);overflow-wrap:anywhere}
+.eqp-agc-dirs li+li{margin-top:2px}
+.eqp-agc-prev{margin:8px 0;padding:8px 10px;border-radius:8px;border:1px solid var(--line-2);font-size:var(--fs-2)}
+.eqp-agc-set{margin-top:10px}
+.eqp-agc-set>summary{cursor:pointer;color:var(--ink-2);font-size:var(--fs-2)}
+.eqp-agc-set>form{margin-top:8px}
