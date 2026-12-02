@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import io
 import os
-import time
 from datetime import datetime
 from pathlib import Path
 
@@ -62,7 +61,7 @@ def _inbox(db, tmp_path, files: dict[str, int]):
         path = inbox.joinpath(*rel.split("/"))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(PDF + str(tag).encode() * 50)
-        old = time.time() - 3600
+        old = NOW.timestamp() - 3600  # від NOW, не від годинника: інакше після 13:00 «ще копіюється»
         os.utime(path, (old, old))
     set_setting(db, eqf.INBOX_KEY, str(inbox))
     db.commit()
