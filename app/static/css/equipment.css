@@ -278,3 +278,19 @@ textarea.eqp-in{resize:vertical}
 .eqp-agc-set{margin-top:10px}
 .eqp-agc-set>summary{cursor:pointer;color:var(--ink-2);font-size:var(--fs-2)}
 .eqp-agc-set>form{margin-top:8px}
+/* Посібники виробника (_equipment_manuals.html, equipment_manual.html) */
+.eqp-man-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.eqp-man-models > div,.eqp-man-models{display:flex;flex-wrap:wrap;gap:4px 14px}
+.eqp-man-lib{border-top:1px solid var(--line);padding:8px 0}
+.eqp-man-lib>summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.eqp-man-lib>form{margin-top:8px}
+.eqp-man-imp{gap:0}
+.eqp-man-cand{display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--line)}
+.eqp-man-cand.is-skip{opacity:.6}
+.eqp-man-pick{color:var(--ink);overflow-wrap:anywhere}
+.eqp-warn-t{color:var(--warn)}
+main.eqp.eqp-pdf{max-width:none;height:100vh;height:100dvh;box-sizing:border-box;padding:10px 14px 14px;gap:10px}
+.eqp-pdf-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.eqp-pdf-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.eqp-pdf-frame{flex:1;width:100%;min-height:60vh;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+#eqp-man-import h3 small{overflow-wrap:anywhere;min-width:0}

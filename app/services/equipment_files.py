@@ -50,8 +50,13 @@ CATEGORIES: dict[str, str] = {
     "docs": "Документація й інструкції",
     "photos": "Фото записів журналу",
     "other": "Інше",
+    # Посібники виробника — спільні для моделі, без обладнання (`equipment_manuals`).
+    "manuals": "Посібники виробника",
 }
 LICENSES = "licenses"
+MANUALS = "manuals"
+# Категорії, які не кладуться на одне обладнання (форма «Файли й копії» їх не пропонує).
+SHARED_CATEGORIES = frozenset({MANUALS})
 ROLES: dict[str, str] = {"primary": "Основне", "mirror": "Дзеркало"}
 STATES: dict[str, str] = {
     "ok": "звірено", "copying": "копіюється", "mismatch": "розходиться",
@@ -290,18 +295,27 @@ def abs_path(storage: StorageTarget, file: EquipmentFile) -> Path:
     return Path(storage.path).joinpath(*PurePosixPath(file.rel_path).parts)
 
 
-def _new_file(db: Session, eq: Equipment, *, name: str, category: str, note: str,
-              before_update: bool, source: str, user: Any, now: datetime) -> EquipmentFile:
+def _new_file(db: Session, eq: Optional[Equipment], *, name: str, category: str, note: str,
+              before_update: bool, source: str, user: Any, now: datetime,
+              folder: Optional[PurePosixPath] = None) -> EquipmentFile:
+    """Версія файлу. `eq` None — спільний файл (посібник моделі): тека в
+    сховищі тоді `folder`, а не тека обладнання."""
     if category not in CATEGORIES:
         raise FileError("Оберіть категорію файлу.")
+    if (eq is None) != (category in SHARED_CATEGORIES) or (eq is None and folder is None):
+        raise FileError("Ця категорія не для цього місця.")
     file = EquipmentFile(
-        equipment_id=eq.id, category=category, name=_safe(name, 200), note=(note or "").strip()[:300],
-        before_update=before_update, source=source, created_at=now,
+        equipment_id=eq.id if eq is not None else None, category=category, name=_safe(name, 200),
+        note=(note or "").strip()[:300], before_update=before_update, source=source, created_at=now,
         created_by_id=getattr(user, "id", None), rel_path="",
     )
     db.add(file)
     db.flush()
-    rel = equipment_rel(db, eq) / FILES_DIR / CATEGORIES[category] / _version_folder(file) / file.name
+    if eq is None:
+        assert folder is not None
+        rel = folder / _version_folder(file) / file.name
+    else:
+        rel = equipment_rel(db, eq) / FILES_DIR / CATEGORIES[category] / _version_folder(file) / file.name
     file.rel_path = str(rel)
     return file
 
@@ -368,9 +382,9 @@ def _hash_file(path: Path, should_stop: Optional[Callable[[], bool]] = None) -> 
 # ── Додати файл ─────────────────────────────────────────────────────────────
 
 
-def store_upload(db: Session, eq: Equipment, *, name: str, category: str, note: str,
+def store_upload(db: Session, eq: Optional[Equipment], *, name: str, category: str, note: str,
                  before_update: bool, stream: BinaryIO, user: Any,
-                 now: Optional[datetime] = None) -> EquipmentFile:
+                 now: Optional[datetime] = None, folder: Optional[PurePosixPath] = None) -> EquipmentFile:
     """Файл із браузера → основне сховище (`.kmill-part`, sha256, перейменування).
     Дзеркало доганяє воркер. Без основного сховища — помилка, нічого не пишеться."""
     now = now or datetime.now()
@@ -380,7 +394,7 @@ def store_upload(db: Session, eq: Equipment, *, name: str, category: str, note: 
     if not (name or "").strip():
         raise FileError("Оберіть файл.")
     file = _new_file(db, eq, name=name, category=category, note=note, before_update=before_update,
-                     source="upload", user=user, now=now)
+                     source="upload", user=user, now=now, folder=folder)
     target = abs_path(main, file)
     ready, why = storage_ready(main)
     if not ready:
@@ -435,8 +449,35 @@ class InboxItem:
     taken: bool
 
 
-def inbox_items(db: Session, now: Optional[datetime] = None) -> list[InboxItem]:
-    """Файли верхнього рівня вхідної теки. «Спокійний» — не мінявся хвилину."""
+INBOX_MAX_DEPTH = 3
+INBOX_MAX_FILES = 500
+
+
+def _inbox_entries(root: Path, nested: bool) -> list[tuple[str, os.DirEntry]]:
+    """(відносна назва через «/», запис). Без `nested` — лише верхній рівень."""
+    out: list[tuple[str, os.DirEntry]] = []
+    stack: list[tuple[Path, str, int]] = [(root, "", 0)]
+    while stack and len(out) < INBOX_MAX_FILES:
+        folder, prefix, depth = stack.pop()
+        try:
+            entries = sorted(os.scandir(folder), key=lambda e: e.name)
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.name.startswith(".") or entry.name.endswith(PART_SUFFIX):
+                continue
+            rel = f"{prefix}{entry.name}"
+            if entry.is_dir(follow_symlinks=False):
+                if nested and depth + 1 < INBOX_MAX_DEPTH:
+                    stack.append((Path(entry.path), rel + "/", depth + 1))
+            elif entry.is_file(follow_symlinks=False):
+                out.append((rel, entry))
+    return out
+
+
+def inbox_items(db: Session, now: Optional[datetime] = None, *, nested: bool = False) -> list[InboxItem]:
+    """Файли вхідної теки (з `nested` — і в підтеках, назва через «/»).
+    «Спокійний» — не мінявся хвилину."""
     root = inbox_root(db)
     if root is None:
         return []
@@ -446,33 +487,29 @@ def inbox_items(db: Session, now: Optional[datetime] = None) -> list[InboxItem]:
             select(EquipmentFile).where(EquipmentFile.ingest_from != "", EquipmentFile.removed_at.is_(None)))
     }
     out = []
-    try:
-        entries = list(os.scandir(root))
-    except OSError:
-        return []
-    for entry in entries:
-        if not entry.is_file(follow_symlinks=False) or entry.name.endswith(PART_SUFFIX) or entry.name.startswith("."):
-            continue
+    for rel, entry in _inbox_entries(root, nested):
         try:
             st = entry.stat()
         except OSError:
             continue
         modified = datetime.fromtimestamp(st.st_mtime)
         out.append(InboxItem(
-            name=entry.name, size=st.st_size, modified=modified,
+            name=rel, size=st.st_size, modified=modified,
             stable=(now - modified).total_seconds() >= INBOX_STABLE_SECONDS,
             taken=os.path.normcase(entry.path) in taken,
         ))
     return sorted(out, key=lambda i: i.modified)
 
 
-def register_inbox(db: Session, eq: Equipment, *, item_name: str, category: str, note: str,
-                   before_update: bool, user: Any, now: Optional[datetime] = None) -> EquipmentFile:
-    """Файл із вхідної теки → облік; переносить його воркер (хеш, дві копії)."""
+def register_inbox(db: Session, eq: Optional[Equipment], *, item_name: str, category: str, note: str,
+                   before_update: bool, user: Any, now: Optional[datetime] = None,
+                   folder: Optional[PurePosixPath] = None, nested: bool = False) -> EquipmentFile:
+    """Файл із вхідної теки → облік; переносить його воркер (хеш, дві копії).
+    `nested` — `item_name` може бути шляхом у підтеці через «/» (розбір посібників)."""
     now = now or datetime.now()
     if primary(db) is None:
         raise FileError("Сховища ще не задано — це робить адмін KuubMill на вкладці «Сховища».")
-    item = next((i for i in inbox_items(db, now) if i.name == item_name), None)
+    item = next((i for i in inbox_items(db, now, nested=nested) if i.name == item_name), None)
     if item is None:
         raise FileError("Такого файла у вхідній теці немає.")
     if item.taken:
@@ -481,9 +518,9 @@ def register_inbox(db: Session, eq: Equipment, *, item_name: str, category: str,
         raise FileError("Файл ще пишеться (змінювався менше хвилини тому) — спробуйте трохи згодом.")
     root = inbox_root(db)
     assert root is not None
-    file = _new_file(db, eq, name=item.name, category=category, note=note, before_update=before_update,
-                     source="inbox", user=user, now=now)
-    file.ingest_from = str(root / item.name)
+    file = _new_file(db, eq, name=PurePosixPath(item.name).name, category=category, note=note,
+                     before_update=before_update, source="inbox", user=user, now=now, folder=folder)
+    file.ingest_from = str(root.joinpath(*PurePosixPath(item.name).parts))
     file.size = item.size
     ensure_replicas(db)
     _event(db, file, user, "add", f"{item.size} байт, з вхідної теки", now)
@@ -798,10 +835,12 @@ def retention_preview(db: Session, equipment_id: Optional[int] = None) -> list[E
     """Що прибрало б правило: усе, крім N найновіших версій кожної категорії
     обладнання й усіх «перед оновленням». Нічого не видаляє."""
     keep = keep_versions(db)
-    query = select(EquipmentFile).where(EquipmentFile.removed_at.is_(None), EquipmentFile.ingest_from == "")
+    # Посібники — не версії одного файлу, а різні документи: правило їх не чіпає.
+    query = select(EquipmentFile).where(EquipmentFile.removed_at.is_(None), EquipmentFile.ingest_from == "",
+                                        EquipmentFile.category.not_in(SHARED_CATEGORIES))
     if equipment_id is not None:
         query = query.where(EquipmentFile.equipment_id == equipment_id)
-    groups: dict[tuple[int, str], list[EquipmentFile]] = {}
+    groups: dict[tuple[Optional[int], str], list[EquipmentFile]] = {}
     for f in db.scalars(query.order_by(EquipmentFile.created_at.desc(), EquipmentFile.id.desc())):
         groups.setdefault((f.equipment_id, f.category), []).append(f)
     out: list[EquipmentFile] = []

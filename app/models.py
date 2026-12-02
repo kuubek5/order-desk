@@ -2330,7 +2330,9 @@ class EquipmentFile(Base):
     __tablename__ = "equipment_files"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), index=True)
+    # None — спільний файл моделі (посібник виробника, `EquipmentManual`):
+    # один файл на всі верстати моделі, байти не дублюються.
+    equipment_id: Mapped[Optional[int]] = mapped_column(ForeignKey("equipment.id"), index=True, nullable=True)
     category: Mapped[str] = mapped_column(String(20))
     name: Mapped[str] = mapped_column(String(255))
     note: Mapped[str] = mapped_column(String(300), default="", server_default="")
@@ -2345,6 +2347,36 @@ class EquipmentFile(Base):
     created_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
     removed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
     removed_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+
+class EquipmentManual(Base):
+    """Посібник виробника — опис спільного файлу архіву (власник 02.12.26).
+
+    Сам файл — `EquipmentFile` без обладнання (категорія «manuals»), у тих самих
+    сховищах із sha256 і дзеркалом. Прив'язка — за МОДЕЛЛЮ верстата (ключі
+    портрета `machines.MACHINE_MODELS`: 150i, 250i, 250i-dry, 350i, 350i-loader),
+    а не вручну до кожного верстата; `software` звужує до покоління ПЗ
+    (`remicore` / `smartcontrol`, порожньо — будь-яке). Сервісні (SH) бачить
+    лише рівень «Файли», решту — кожен, хто бачить обладнання."""
+
+    __tablename__ = "equipment_manuals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("equipment_files.id"), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
+    # Ключі моделей через кому: «350i,350i-loader».
+    models: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    software: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    # operator / service / calibration / network / other — `equipment_manuals.KINDS`.
+    kind: Mapped[str] = mapped_column(String(20), default="operator", server_default="operator")
+    language: Mapped[str] = mapped_column(String(8), default="en", server_default="en")
+    edition: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    # Друкований номер сторінки («Page | 140») + зсув = номер сторінки у PDF
+    # (обкладинка й зміст спереду). Посилання регламенту — на друкований.
+    page_offset: Mapped[int] = mapped_column(default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=datetime.now)
+    created_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
 
 
 class FileReplica(Base):

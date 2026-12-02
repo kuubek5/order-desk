@@ -330,6 +330,9 @@ GET /orders/{order_id}/why
 GET /equipment
 GET /equipment/entries/{entry_id}/edit
 GET /equipment/entries/{entry_id}/versions
+GET /equipment/manuals/import/candidates
+GET /equipment/manuals/{manual_id}
+GET /equipment/manuals/{manual_id}/pdf
 GET /equipment/{eq_id}
 GET /equipment/{eq_id}/entries/new
 GET /equipment/{eq_id}/pane
@@ -352,6 +355,10 @@ GET /equipment/files/{file_id}/download
 POST /equipment/files/{file_id}/open
 POST /equipment/files/{file_id}/verify
 POST /equipment/inbox-dir
+POST /equipment/manuals/import
+POST /equipment/manuals/upload
+POST /equipment/manuals/{manual_id}/edit
+POST /equipment/manuals/{manual_id}/remove
 POST /equipment/retention/apply
 POST /equipment/retention/keep
 POST /equipment/storage

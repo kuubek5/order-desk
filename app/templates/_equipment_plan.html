@@ -32,7 +32,7 @@
         <h3>Регламент ТО <small>строк за мірилом пункту: календар{% if counter %} або {{ measures[counter.unit] }} з телеметрії{% endif %}</small></h3>
         {% if plan_drafts %}
         <div class="eqp-note eqp-note-draft">
-            <b>{{ plan_drafts }} пункт(ів) — чернетка.</b> Стартові пункти KuubMill склав сам, регламенту виробника немає. Поправте інтервали; поки чернетку не підтверджено, вона не нагадує.
+            <b>{{ plan_drafts }} пункт(ів) — чернетка.</b> Стартові пункти фрезерних — за посібниками imes-icore (сторінка в інструкції пункту), решта — склав KuubMill. Поправте інтервали під цех; поки чернетку не підтверджено, вона не нагадує.
             {% if can_admin %}<button type="button" class="eqp-btn eqp-sm" hx-post="/equipment/{{ eq.id }}/plans/confirm-all" hx-target="#eqp-pane" hx-swap="innerHTML">Підтвердити всі</button>{% endif %}
         </div>
         {% endif %}
@@ -43,7 +43,9 @@
                 <div class="eqp-reg-t">{{ p.title }}{% if s.tone == 'draft' %} <span class="eqp-tag eqp-mute">чернетка</span>{% endif %}</div>
                 <div class="eqp-reg-i">кожні {{ '%g'|format(p.interval) }} {{ measures.get(p.measure, '') }}
                     · {% if s.done %}востаннє {{ (s.done.ended_at or s.done.started_at).strftime('%d.%m.%Y') }}{% set who = performer_name(s.done) %}{% if who %} · {{ who }}{% endif %}{% else %}відлік від {{ s.anchor.strftime('%d.%m.%Y') }}{% endif %}</div>
-                {% if p.instruction %}<details class="eqp-reg-ins"><summary>Інструкція</summary><p>{{ p.instruction }}</p></details>{% endif %}
+                {% if p.instruction %}<details class="eqp-reg-ins"><summary>Інструкція</summary><p>{{ p.instruction }}</p>
+                {%- set pg = manual_page(p.instruction) if manual_page is defined else none %}
+                {%- if pg and plan_manual %}<p><a class="eqp-btn eqp-sm eqp-ghost" href="/equipment/manuals/{{ plan_manual.id }}?page={{ pg }}&eq={{ eq.id }}">Відкрити посібник на с. {{ pg }}</a></p>{% endif %}</details>{% endif %}
             </div>
             <div class="eqp-reg-due">
                 <div class="eqp-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (s.ratio * 100)|round|int }}" aria-label="Скільки минуло до строку"><i style="width:{{ (s.ratio * 100)|round(1) }}%"></i></div>

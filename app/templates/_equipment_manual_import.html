@@ -1,0 +1,33 @@
+{# Розбір вхідної теки: ПРОПОЗИЦІЯ на підтвердження — модель, тип, мова,
+   редакція з теки й назви. Беруться лише позначені рядки; дублі за вмістом,
+   німецькі (власник: лише англійські) і не-PDF — пропуск з причиною. #}
+{% if not candidates %}
+<p class="eqp-empty">У вхідній теці {{ inbox_dir }} файлів немає.</p>
+{% else %}
+<form class="eqp-form eqp-man-imp" hx-post="/equipment/manuals/import" hx-target="#eqp-pane" hx-swap="innerHTML">
+    <input type="hidden" name="eq_id" value="{{ eq_id }}">
+    {% for c in candidates %}
+    {% set i = loop.index0 %}
+    <div class="eqp-man-cand{% if c.skip %} is-skip{% endif %}">
+        <label class="eqp-check eqp-man-pick">
+            <input type="checkbox" name="pick" value="{{ i }}"{% if not c.skip and c.meta.models %} checked{% endif %}{% if c.skip %} disabled{% endif %}>
+            <b class="eqp-mono eqp-small">{{ c.item }}</b> <span class="eqp-dim eqp-small">{{ size_text(c.size) }}</span>
+        </label>
+        {% if c.skip %}<div class="eqp-dim eqp-small">пропуск: {{ c.skip }}</div>
+        {% else %}
+        <input type="hidden" name="item_{{ i }}" value="{{ c.item }}">
+        {% for n in c.note %}<div class="eqp-small eqp-warn-t">{{ n }}</div>{% endfor %}
+        <div class="eqp-man-row">
+            <input class="eqp-in" name="m{{ i }}_title" maxlength="200" value="{{ c.meta.title }}" aria-label="Назва">
+            <select class="eqp-in" name="m{{ i }}_kind" aria-label="Тип">{% for key, label in kinds.items() %}<option value="{{ key }}"{% if c.meta.kind == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+            <select class="eqp-in" name="m{{ i }}_software" aria-label="ПЗ верстата">{% for key, label in softwares.items() %}<option value="{{ key }}"{% if c.meta.software == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+            <input class="eqp-in eqp-mono" name="m{{ i }}_edition" maxlength="40" value="{{ c.meta.edition }}" placeholder="редакція" aria-label="Редакція">
+            <input type="hidden" name="m{{ i }}_language" value="{{ c.meta.language }}">
+        </div>
+        <div class="eqp-man-models">{% for key, label in model_choices %}<label class="eqp-check"><input type="checkbox" name="m{{ i }}_models" value="{{ key }}"{% if key in c.meta.models %} checked{% endif %}> {{ label }}</label>{% endfor %}</div>
+        {% endif %}
+    </div>
+    {% endfor %}
+    <div class="eqp-drawer-foot"><button type="submit" class="eqp-btn" data-kload="self">Прийняти позначені</button></div>
+</form>
+{% endif %}

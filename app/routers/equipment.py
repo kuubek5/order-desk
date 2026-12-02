@@ -26,13 +26,14 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 
 from app.machine_portraits import portrait_version
@@ -53,6 +54,7 @@ from app.services import equipment as eqs
 from app.services import equipment_agent_copy as eqac
 from app.services import equipment_agent_defaults as eqd
 from app.services import equipment_files as eqf
+from app.services import equipment_manuals as eqm
 from app.services import equipment_plan as eqp
 from app.services import equipment_runtime as eqrt
 from app.settings_store import get_setting, set_setting
@@ -60,7 +62,7 @@ from app.settings_store import get_setting, set_setting
 router = APIRouter()
 
 SECTION = "equipment"
-TABS = ("journal", "plan", "files", "passport", "storage", "access")
+TABS = ("journal", "plan", "files", "manuals", "passport", "storage", "access")
 
 
 class _Stop(Exception):
@@ -213,7 +215,8 @@ def _pane_context(request: Request, db: Session, user: User, level: str,
             "file_groups": eqf.by_category(views),
             "file_count": len(views),
             "categories": {k: v for k, v in eqf.CATEGORIES.items()
-                           if k != eqf.LICENSES or eqs.allows(level, eqs.LICENSES)},
+                           if k not in eqf.SHARED_CATEGORIES
+                           and (k != eqf.LICENSES or eqs.allows(level, eqs.LICENSES))},
             "storages": eqf.storages(db),
             "replica_states": eqf.STATES,
             "inbox": eqf.inbox_items(db) if eqs.allows(level, eqs.FILES) else [],
@@ -223,6 +226,26 @@ def _pane_context(request: Request, db: Session, user: User, level: str,
         })
         if eq.machine_id and eqs.allows(level, eqs.FILES):
             ctx.update(_agent_ctx(request, db, user, level, eq))
+    if tab == "plan":
+        op = next((v for v in eqm.manuals_for(db, eq, level) if v.manual.kind == "operator" and v.ready), None)
+        ctx.update({"plan_manual": op.manual if op else None, "manual_page": eqm.page_of})
+    if tab == "manuals":
+        model, software = eqm.machine_profile(db, eq)
+        ctx.update({
+            "manuals": eqm.manuals_for(db, eq, level),
+            "manual_model": dict(eqm.model_choices()).get(model, model),
+            "manual_model_key": model,
+            "manual_software": eqm.SOFTWARES.get(software, "") if software else "",
+            "manual_kinds": eqm.KINDS,
+            "manual_softwares": eqm.SOFTWARES,
+            "manual_languages": eqm.LANGUAGES,
+            "manual_models": eqm.model_choices(),
+            "manual_library": eqm.library(db, level) if eqs.allows(level, eqs.ADMIN) else [],
+            "models_of": eqm.models_of,
+            "storages": eqf.storages(db),
+            "inbox_dir": str(eqf.inbox_root(db) or ""),
+            "size_text": eqf.size_text,
+        })
     if tab == "storage":
         ctx.update({
             "all_storages": eqf.storages(db, enabled_only=False),
@@ -323,6 +346,187 @@ def _page(request: Request, db: Session, eq_id: Optional[int], tab: str):
 @router.get("/equipment", response_class=HTMLResponse)
 def get_equipment(request: Request, tab: str = "journal", db: Session = Depends(get_db)):
     return _page(request, db, None, tab)
+
+
+# ── Посібники виробника ─────────────────────────────────────────────────────
+# Оголошені ДО `/equipment/{eq_id}`: «manuals» — не номер обладнання.
+
+
+def _manual(db: Session, manual_id: int, level: str) -> tuple:
+    found = eqm.manual(db, manual_id)
+    if found is None:
+        raise _Stop(Response(status_code=404, headers=_toast_headers("Такого посібника немає.", "error")))
+    if not eqm.can_see(found[0], level):
+        raise _Stop(Response(status_code=403, headers=_toast_headers(
+            "Сервісні посібники — рівень «Файли».", "error")))
+    return found
+
+
+def _back_pane(request: Request, db: Session, user: User, level: str, eq_id: Optional[int], *,
+               headers: Optional[dict] = None) -> HTMLResponse:
+    eq = db.get(Equipment, eq_id) if eq_id else None
+    return _pane(request, db, user, level, eq, "manuals", headers=headers)
+
+
+def _manual_meta(form: Any, prefix: str = "") -> eqm.Meta:
+    def one(key: str) -> str:
+        value = form.get(prefix + key)
+        return str(value) if value is not None else ""
+
+    models = form.getlist(prefix + "models") if hasattr(form, "getlist") else form.get(prefix + "models", [])
+    return eqm.clean_meta({"title": one("title"), "models": list(models), "software": one("software"),
+                           "kind": one("kind"), "language": one("language") or "en", "edition": one("edition"),
+                           "page_offset": one("page_offset")})
+
+
+@router.get("/equipment/manuals/{manual_id}", response_class=HTMLResponse)
+def get_manual_view(request: Request, manual_id: int, page: int = 0, eq: int = 0, db: Session = Depends(get_db)):
+    """Перегляд посібника — вбудований переглядач PDF браузера на всю сторінку,
+    одразу на сторінці `page` (так пункт регламенту веде на свою сторінку)."""
+    try:
+        user, level = _gate(request, db)
+        manual, file = _manual(db, manual_id, level)
+    except _Stop as stop:
+        return stop.response
+    back = db.get(Equipment, eq) if eq else None
+    labels = dict(eqm.model_choices())
+    return templates.TemplateResponse(request, "equipment_manual.html", {
+        "user": user, "topbar_active": "equipment", "section_banner": admin_banner(db, user, SECTION),
+        "manual": manual, "file": file, "page": max(page, 0), "back": back,
+        "pdf_page": eqm.pdf_page(manual, page) if page > 0 else 0,
+        "models_text": ", ".join(labels.get(m, m) for m in eqm.models_of(manual)),
+        "kinds": eqm.KINDS, "softwares": eqm.SOFTWARES,
+        "ready": eqf.download_path(db, file) is not None, "size_text": eqf.size_text,
+    })
+
+
+@router.get("/equipment/manuals/{manual_id}/pdf")
+def get_manual_pdf(request: Request, manual_id: int, db: Session = Depends(get_db)):
+    """Сам PDF — inline (браузер показує, а не качає)."""
+    try:
+        user, level = _gate(request, db)
+        _manual_row, file = _manual(db, manual_id, level)
+    except _Stop as stop:
+        return stop.response
+    path = eqf.download_path(db, file)
+    if path is None:
+        return Response("Жодної звіреної копії зараз не видно — сховища недоступні або файл ще копіюється.",
+                        status_code=409, media_type="text/plain; charset=utf-8")
+    eqf.note_download(db, file, user, request.client.host if request.client else "?")
+    db.commit()
+    return FileResponse(path, filename=file.name, media_type="application/pdf", content_disposition_type="inline")
+
+
+@router.post("/equipment/manuals/upload", response_class=HTMLResponse)
+def post_manual_upload(
+    request: Request, upload: UploadFile = File(...), eq_id: int = Form(0),
+    title: str = Form(""), models: list[str] = Form([]), software: str = Form(""), kind: str = Form(""),
+    language: str = Form("en"), edition: str = Form(""), page_offset: str = Form("0"),
+    db: Session = Depends(get_db),
+):
+    """Додати посібник — рівень «адмін» розділу; файл іде в сховища Ф3."""
+    try:
+        user, level = _gate(request, db, eqs.ADMIN)
+    except _Stop as stop:
+        return stop.response
+    try:
+        meta = eqm.clean_meta({"title": title or (upload.filename or "").rsplit(".", 1)[0], "models": models,
+                               "software": software, "kind": kind, "language": language, "edition": edition,
+                               "page_offset": page_offset})
+        manual = eqm.add_upload(db, name=upload.filename or "", stream=upload.file, meta=meta, user=user)
+    except eqm.ManualError as exc:
+        db.rollback()
+        return _back_pane(request, db, user, level, eq_id, headers=_toast_headers(str(exc), "error"))
+    db.commit()
+    return _back_pane(request, db, user, level, eq_id, headers=_toast_headers(
+        f"«{manual.title}» додано. Друга копія — у фоні."))
+
+
+@router.get("/equipment/manuals/import/candidates", response_class=HTMLResponse)
+def get_manual_import(request: Request, eq_id: int = 0, db: Session = Depends(get_db)):
+    """«Розібрати вхідну теку»: пропозиція моделі, типу, мови й редакції — на
+    підтвердження людиною; нічого не реєструє."""
+    try:
+        _user, _level = _gate(request, db, eqs.ADMIN)
+    except _Stop as stop:
+        return stop.response
+    return templates.TemplateResponse(request, "_equipment_manual_import.html", {
+        "request": request, "eq_id": eq_id, "candidates": eqm.import_candidates(db),
+        "inbox_dir": str(eqf.inbox_root(db) or ""), "kinds": eqm.KINDS, "softwares": eqm.SOFTWARES,
+        "languages": eqm.LANGUAGES, "model_choices": eqm.model_choices(), "size_text": eqf.size_text,
+    })
+
+
+@router.post("/equipment/manuals/import", response_class=HTMLResponse)
+async def post_manual_import(request: Request, db: Session = Depends(get_db)):
+    """Підтверджені рядки розбору → облік; перенос і дві копії — воркер Ф3."""
+    form = await request.form()
+
+    def work() -> Response:
+        try:
+            user, level = _gate(request, db, eqs.ADMIN)
+        except _Stop as stop:
+            return stop.response
+        eq_id = int(str(form.get("eq_id") or 0) or 0)
+        picked = [str(v) for v in form.getlist("pick")]
+        if not picked:
+            return _back_pane(request, db, user, level, eq_id, headers=_toast_headers(
+                "Не позначено жодного файла.", "error"))
+        added, problems = 0, []
+        for index in picked:
+            item = str(form.get(f"item_{index}") or "")
+            try:
+                meta = _manual_meta(form, f"m{index}_")
+                eqm.register_import(db, item, meta, user)
+                added += 1
+            except eqm.ManualError as exc:
+                problems.append(str(exc))
+        if problems and not added:
+            db.rollback()
+            return _back_pane(request, db, user, level, eq_id, headers=_toast_headers("; ".join(problems)[:400], "error"))
+        db.commit()
+        tail = f" Не взято: {'; '.join(problems)}"[:300] if problems else ""
+        return _back_pane(request, db, user, level, eq_id, headers=_toast_headers(
+            f"Прийнято посібників: {added}. Перенос у сховища й друга копія — у фоні.{tail}",
+            "warning" if problems else "success"))
+
+    return await run_in_threadpool(work)
+
+
+@router.post("/equipment/manuals/{manual_id}/edit", response_class=HTMLResponse)
+def post_manual_edit(
+    request: Request, manual_id: int, eq_id: int = Form(0),
+    title: str = Form(""), models: list[str] = Form([]), software: str = Form(""), kind: str = Form(""),
+    language: str = Form("en"), edition: str = Form(""), page_offset: str = Form("0"),
+    db: Session = Depends(get_db),
+):
+    try:
+        user, level = _gate(request, db, eqs.ADMIN)
+        manual, _file = _manual(db, manual_id, level)
+    except _Stop as stop:
+        return stop.response
+    try:
+        meta = eqm.clean_meta({"title": title, "models": models, "software": software, "kind": kind,
+                               "language": language, "edition": edition, "page_offset": page_offset})
+    except eqm.ManualError as exc:
+        return _back_pane(request, db, user, level, eq_id, headers=_toast_headers(str(exc), "error"))
+    eqm.update(db, manual, meta)
+    db.commit()
+    return _back_pane(request, db, user, level, eq_id, headers=_toast_headers(f"«{manual.title}» збережено."))
+
+
+@router.post("/equipment/manuals/{manual_id}/remove", response_class=HTMLResponse)
+def post_manual_remove(request: Request, manual_id: int, eq_id: int = Form(0), db: Session = Depends(get_db)):
+    """Прибрати з бібліотеки; файл у сховищах лишається (видно без KuubMill)."""
+    try:
+        user, level = _gate(request, db, eqs.ADMIN)
+        manual, _file = _manual(db, manual_id, level)
+    except _Stop as stop:
+        return stop.response
+    title = manual.title
+    eqm.remove(db, manual, user)
+    db.commit()
+    return _back_pane(request, db, user, level, eq_id, headers=_toast_headers(f"«{title}» прибрано з бібліотеки."))
 
 
 @router.get("/equipment/{eq_id}", response_class=HTMLResponse)
@@ -802,12 +1006,13 @@ def post_file_verify(request: Request, file_id: int, db: Session = Depends(get_d
     try:
         file = _file(db, file_id)
         user, level = _file_gate(request, db, file)
-        eq = _equipment(db, file.equipment_id)
+        # Спільний файл (посібник моделі) обладнання не має — панель «Посібники».
+        eq = _equipment(db, file.equipment_id) if file.equipment_id is not None else None
     except _Stop as stop:
         return stop.response
     eqf.verify_now(db, file, user)
     db.commit()
-    return _pane(request, db, user, level, eq, "files", headers=_toast_headers(
+    return _pane(request, db, user, level, eq, "files" if eq is not None else "manuals", headers=_toast_headers(
         "Звірку обох копій замовлено — результат за хвилину-дві."))
 
 

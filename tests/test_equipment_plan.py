@@ -386,3 +386,58 @@ def test_due_in_another_year_shows_the_year(db_session):
     db.commit()
     s = eqp.status_of(db, plan, eq, NOW)
     assert s.due == date(2027, 1, 30) and s.due_text == "30.01.27" and s.label.endswith("30.01.27")
+
+
+# ── Стартові пункти за виробником (власник 02.12.26) ────────────────────────
+
+
+def _starter_plans(db, name, *, portrait=""):
+    m, eq = _machine_eq(db, name=name, host=f"10.0.1.{db.query(Machine).count() + 1}")
+    m.portrait_model = portrait
+    eqp.add_starters(db, eq, None, now=NOW)
+    return {p.title: p for p in eqp.plans_of(db, eq.id)}
+
+
+def test_mill_starters_follow_the_manufacturer_calendar(db_session):
+    """IMES_MANUALS_NOTES.md §1: годин шпинделя виробник не дає — усе в днях."""
+    plans = _starter_plans(db_session, "350i-Boris")
+    by_word = {word: next(p for t, p in plans.items() if word in t) for word in (
+        "Цанга", "Водовідділювач", "вентилятора", "Калібрувальне", "Заземлення", "Сервіс", "МОР")}
+    assert {w: p.interval for w, p in by_word.items()} == {
+        "Цанга": 7, "Водовідділювач": 1, "вентилятора": 7, "Калібрувальне": 30,
+        "Заземлення": 182, "Сервіс": 182, "МОР": 14}
+    assert {p.measure for p in plans.values()} == {"days"}
+    assert {p.state for p in plans.values()} == {eqp.DRAFT}
+    assert "після поломки фрези" in by_word["Цанга"].title
+    assert "365" in by_word["Сервіс"].instruction, "при одній зміні адмін ставить 12 місяців"
+
+
+def test_starter_points_to_the_manual_page_of_its_series(db_session):
+    db = db_session
+    plans_350 = _starter_plans(db, "350i-Boris")
+    plans_150 = _starter_plans(db, "150i-Olejka")
+    plans_loader = _starter_plans(db, "Loader", portrait="350i-loader")
+    collet = "Цанга й конус шпинделя — щотижня й після поломки фрези"
+    assert "Посібник оператора 350i (OM), с. 140" in plans_350[collet].instruction
+    assert "Посібник оператора 150i (OM), с. 112" in plans_150[collet].instruction
+    assert "350i (OM), с. 140" in plans_loader[collet].instruction, "Loader — серія 350i"
+    calib = next(p for t, p in plans_150.items() if "Калібрувальне" in t)
+    assert "с. 110" in calib.instruction
+
+
+def test_dry_machine_gets_no_coolant_item(db_session):
+    plans = _starter_plans(db_session, "250i-dry")
+    assert not any("МОР" in t for t in plans)
+    assert len(plans) == len(eqp.STARTERS["mill"]) - 1
+
+
+def test_existing_drafts_are_never_rewritten(db_session):
+    db = db_session
+    _m, eq = _machine_eq(db, name="250i-Old", host="10.0.2.1")
+    db.add(MaintenancePlan(equipment_id=eq.id, title="Чистка цанги й конуса шпинделя", measure="h",
+                           interval=60, warn_before=10, state=eqp.DRAFT, active=True, sort_order=0,
+                           created_at=NOW))
+    db.flush()
+    assert eqp.add_starters(db, eq, None, now=NOW) == 0
+    plans = eqp.plans_of(db, eq.id)
+    assert [(p.title, p.measure, p.interval) for p in plans] == [("Чистка цанги й конуса шпинделя", "h", 60)]

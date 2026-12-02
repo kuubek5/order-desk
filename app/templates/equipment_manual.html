@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{# Перегляд посібника виробника (власник 02.12.26): вбудований переглядач PDF
+   браузера на всю висоту вікна, без CDN (цех без інтернету). `page` —
+   друкована сторінка з пункту регламенту: `#page=N` відкриває одразу на ній
+   (друкований номер + `page_offset` посібника: спереду обкладинка й зміст). #}
+
+{% block title %}{{ manual.title }} — KuubMill{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="/static/css/equipment.css?v={{ static_ver('css/equipment.css') }}">
+{% endblock %}
+
+{% block content %}
+{% set topbar_active = 'equipment' %}
+{% include "_topbar_nav.html" %}
+
+<main class="eqp eqp-pdf">
+    <header class="eqp-pdf-bar">
+        <a class="eqp-btn eqp-sm eqp-ghost" href="{% if back %}/equipment/{{ back.id }}?tab=manuals{% else %}/equipment{% endif %}">← Назад</a>
+        <div class="eqp-pdf-t">
+            <b>{{ manual.title }}</b>
+            <span class="eqp-dim eqp-small">{{ kinds.get(manual.kind, manual.kind) }}{% if manual.edition %} · {{ manual.edition }}{% endif %} · {{ models_text }}{% if manual.software %} · {{ softwares.get(manual.software) }}{% endif %}{% if page %} · с. {{ page }}{% endif %}</span>
+        </div>
+        {% if ready %}<a class="eqp-btn eqp-sm" href="/equipment/manuals/{{ manual.id }}/pdf" target="_blank" rel="noopener">Окреме вікно</a>{% endif %}
+    </header>
+    {% if ready %}
+    <iframe class="eqp-pdf-frame" title="{{ manual.title }}" src="/equipment/manuals/{{ manual.id }}/pdf#{% if pdf_page %}page={{ pdf_page }}&{% endif %}view=FitH"></iframe>
+    {% else %}
+    <p class="eqp-note">Жодної звіреної копії зараз не видно — сховища недоступні або файл ще копіюється з вхідної теки. Спробуйте за хвилину.</p>
+    {% endif %}
+</main>
+{% endblock %}

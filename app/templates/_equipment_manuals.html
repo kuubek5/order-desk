@@ -1,0 +1,94 @@
+{# Вкладка «Посібники» (власник 02.12.26). Посібник — один файл на всі верстати
+   моделі (сховища Ф3, sha256, дзеркало); прив'язка за моделлю портрета й
+   поколінням ПЗ з автокопії. Сервісні (SH) — рівень «Файли». Перегляд — окрема
+   сторінка з вбудованим переглядачем PDF браузера (без CDN). #}
+{% macro manual_fields(m=none, prefix='', models_selected=[]) %}
+<label class="eqp-f"><span>Назва</span>
+    <input class="eqp-in" name="{{ prefix }}title" maxlength="200" value="{{ m.title if m else '' }}" placeholder="Напр. OM CORiTEC 150i series"></label>
+<fieldset class="eqp-f eqp-man-models"><span>Моделі верстатів</span>
+    <div>{% for key, label in manual_models %}<label class="eqp-check"><input type="checkbox" name="{{ prefix }}models" value="{{ key }}"{% if key in models_selected %} checked{% endif %}> {{ label }}</label>{% endfor %}</div>
+</fieldset>
+<div class="eqp-man-row">
+    <label class="eqp-f"><span>Тип</span>
+        <select class="eqp-in" name="{{ prefix }}kind">{% for key, label in manual_kinds.items() %}<option value="{{ key }}"{% if m and m.kind == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label class="eqp-f"><span>ПЗ верстата</span>
+        <select class="eqp-in" name="{{ prefix }}software">{% for key, label in manual_softwares.items() %}<option value="{{ key }}"{% if m and m.software == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label class="eqp-f"><span>Мова</span>
+        <select class="eqp-in" name="{{ prefix }}language">{% for key, label in manual_languages.items() %}<option value="{{ key }}"{% if (m.language if m else 'en') == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label class="eqp-f"><span>Редакція</span>
+        <input class="eqp-in eqp-mono" name="{{ prefix }}edition" maxlength="40" value="{{ m.edition if m else '' }}" placeholder="03/2021"></label>
+    <label class="eqp-f" title="Сторінка у PDF мінус друкований номер «Page | N» на ній (обкладинка й зміст спереду)"><span>Зсув сторінок</span>
+        <input class="eqp-in eqp-mono" name="{{ prefix }}page_offset" inputmode="numeric" maxlength="4" value="{{ m.page_offset if m else 0 }}"></label>
+</div>
+{% endmacro %}
+<div class="eqp-cols">
+    <section class="eqp-card eqp-sec">
+        <h3>Посібники {{ name }} <small>модель {{ manual_model or '—' }}{% if manual_software %} · {{ manual_software }}{% endif %}</small></h3>
+        {% for v in manuals %}
+        {% set m = v.manual %}
+        <div class="eqp-fl">
+            <div class="eqp-fl-m">
+                <b class="eqp-fl-n">{{ m.title }}</b>
+                <span class="eqp-tag {% if m.kind == 'service' %}eqp-warn{% else %}eqp-mute{% endif %}">{{ manual_kinds.get(m.kind, m.kind) }}</span>
+                {% if not v.ready %}<span class="eqp-tag eqp-warn">ще копіюється</span>{% endif %}
+                <div class="eqp-fl-i eqp-mono">{{ manual_languages.get(m.language, m.language) }}{% if m.edition %} · {{ m.edition }}{% endif %}{% if v.file.size is not none %} · {{ size_text(v.file.size) }}{% endif %}</div>
+            </div>
+            <div class="eqp-fl-a">
+                {% if v.ready %}<a class="eqp-btn eqp-sm" href="/equipment/manuals/{{ m.id }}?eq={{ eq.id }}">Відкрити</a>{% endif %}
+            </div>
+        </div>
+        {% else %}
+        <p class="eqp-empty">Посібників для цієї моделі ще немає.{% if can_admin %} Додайте праворуч або розберіть вхідну теку.{% endif %}</p>
+        {% endfor %}
+        {% if not manual_model %}<p class="eqp-note">Модель верстата береться з портрета в Налаштуваннях → Верстати.</p>{% endif %}
+    </section>
+
+    {% if can_admin %}
+    <div class="eqp-stack">
+        <section class="eqp-card eqp-sec">
+            <h3>Додати посібник <small>PDF, у ті самі сховища з другою копією</small></h3>
+            {% if storages %}
+            <form class="eqp-form" hx-post="/equipment/manuals/upload" hx-encoding="multipart/form-data" hx-target="#eqp-pane" hx-swap="innerHTML">
+                <input type="hidden" name="eq_id" value="{{ eq.id }}">
+                <input class="eqp-in" type="file" name="upload" accept="application/pdf,.pdf" required aria-label="Файл PDF">
+                {{ manual_fields(none, '', [manual_model_key]) if manual_model_key is defined else manual_fields() }}
+                <div class="eqp-drawer-foot"><button type="submit" class="eqp-btn" data-kload="self">Додати</button></div>
+            </form>
+            {% else %}
+            <p class="eqp-note">Сховищ ще не задано — вкладка «Сховища».</p>
+            {% endif %}
+        </section>
+
+        <section class="eqp-card eqp-sec" id="eqp-man-import">
+            <h3>Розібрати вхідну теку <small>{{ inbox_dir or 'вхідну теку не задано (вкладка «Сховища»)' }}</small></h3>
+            <p class="eqp-dim eqp-small">Скопіюйте посібники у вхідну теку (можна з підтеками 150i / 250 / 350). KuubMill запропонує модель, тип, мову й редакцію з теки й назви, однакові файли й німецькі пропустить; беруться лише позначені вами.</p>
+            {% if inbox_dir and storages %}
+            <button type="button" class="eqp-btn eqp-sm" hx-get="/equipment/manuals/import/candidates?eq_id={{ eq.id }}" hx-target="#eqp-man-import-body" hx-swap="innerHTML" data-kload="self">Розібрати</button>
+            {% endif %}
+            <div id="eqp-man-import-body"></div>
+        </section>
+
+        <section class="eqp-card eqp-sec">
+            <h3>Бібліотека <small>{{ manual_library|length }} посібник(ів) на всі моделі</small></h3>
+            {% for v in manual_library %}
+            {% set m = v.manual %}
+            <details class="eqp-man-lib">
+                <summary><b>{{ m.title }}</b> <span class="eqp-dim eqp-small">{{ manual_kinds.get(m.kind, m.kind) }} · {{ models_of(m)|join(', ') }}{% if m.software %} · {{ manual_softwares.get(m.software) }}{% endif %}</span>
+                    {% if v.protected %}<span class="eqp-tag eqp-ok">захищено</span>{% elif not v.ready %}<span class="eqp-tag eqp-warn">копіюється</span>{% endif %}</summary>
+                <form class="eqp-form" hx-post="/equipment/manuals/{{ m.id }}/edit" hx-target="#eqp-pane" hx-swap="innerHTML">
+                    <input type="hidden" name="eq_id" value="{{ eq.id }}">
+                    {{ manual_fields(m, '', models_of(m)) }}
+                    <div class="eqp-drawer-foot">
+                        <button type="submit" class="eqp-btn eqp-sm">Зберегти</button>
+                        {% if v.ready %}<a class="eqp-btn eqp-sm eqp-ghost" href="/equipment/manuals/{{ m.id }}?eq={{ eq.id }}">Відкрити</a>{% endif %}
+                        <button type="button" class="eqp-btn eqp-sm eqp-ghost" hx-post="/equipment/manuals/{{ m.id }}/remove" hx-vals='{"eq_id": "{{ eq.id }}"}' hx-target="#eqp-pane" hx-swap="innerHTML">Прибрати</button>
+                    </div>
+                </form>
+            </details>
+            {% else %}
+            <p class="eqp-empty">Бібліотека порожня.</p>
+            {% endfor %}
+        </section>
+    </div>
+    {% endif %}
+</div>

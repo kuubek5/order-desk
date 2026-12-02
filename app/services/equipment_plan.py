@@ -1,7 +1,7 @@
 """Регламент ТО обладнання (EQUIPMENT_BRIEF.md §4.3, §11, етап Ф2).
 
-* **Чернетки.** Регламентів виробника в цеху немає (власник 01.12.26). KuubMill
-  дає стартові пункти на тип обладнання (`STARTERS`) лише як чернетку: вона
+* **Чернетки.** Стартові пункти на тип обладнання (`STARTERS`); фрезерні — за
+  посібниками imes-icore (власник 02.12.26), з посиланням на сторінку. Лише чернетка: вона
   видна, але НЕ нагадує, доки адмін розділу не підтвердить її (часто — після
   правки інтервалу).
 * **Строк.** Мірило пункту — календар або лічильник телеметрії
@@ -20,7 +20,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -36,28 +36,97 @@ MEASURE_NAMES: dict[str, str] = {
 DRAFT = "draft"
 CONFIRMED = "confirmed"
 
-# Стартові пункти — ЧЕРНЕТКА, не регламент виробника. Кожен:
-# (назва, мірило, інтервал, попередити за, інтервал у днях без телеметрії, попередити за днів).
-STARTERS: dict[str, list[tuple[str, str, float, float, float, float]]] = {
+class Starter(NamedTuple):
+    """Стартовий пункт — ЧЕРНЕТКА: видна, але не нагадує до підтвердження."""
+
+    title: str
+    measure: str
+    interval: float
+    warn: float
+    days: float          # інтервал у днях, коли мірила `measure` у обладнання немає
+    warn_days: float
+    instruction: str = ""
+    # Сторінка посібника оператора (OM) за серією верстата — «150i» / «250i» / «350i».
+    pages: tuple[tuple[str, int], ...] = ()
+    wet_only: bool = False   # лише мокра обробка (МОР)
+
+
+# Фрезерні — за посібниками виробника (власник 02.12.26 «Так, за виробником»;
+# IMES_MANUALS_NOTES.md §1: 150i OM 05/24, 250i OM, 350i OM 08/23). Годин
+# шпинделя виробник не дає ніде — тому все календарне. Сторінка — друкований
+# номер «Page | N» посібника оператора.
+_OM_CARE = (("150i", 112), ("250i", 109), ("350i", 140))
+_OM_CALIBRATION = (("150i", 110), ("250i", 105), ("350i", 144))
+_OM_SERVICE = (("150i", 113), ("250i", 110), ("350i", 141))
+_OM_COOLANT = (("150i", 112), ("250i", 103), ("350i", 135))
+
+STARTERS: dict[str, list[Starter]] = {
     "mill": [
-        ("Чистка робочої камери", "days", 7, 1, 7, 1),
-        ("Чистка цанги й конуса шпинделя", "h", 60, 10, 14, 2),
-        ("Перевірка тиску повітря й водовідділювача", "days", 30, 5, 30, 5),
-        ("Чистка/заміна фільтра пилососа", "days", 30, 5, 30, 5),
-        ("Калібрування", "days", 90, 10, 90, 10),
+        Starter("Цанга й конус шпинделя — щотижня й після поломки фрези", "days", 7, 1, 7, 1,
+                "Зняти й почистити цангу, оглянути гніздо, змастити зовнішній конус, конус шпинделя — "
+                "повстяним конусом; зношену замінити. Після КОЖНОЇ поломки фрези — позачергово.",
+                _OM_CARE),
+        Starter("Водовідділювач — злити конденсат", "days", 1, 0, 1, 0,
+                "Перевірити водовідділювач і злити конденсат — щодня перед стартом.", _OM_CARE),
+        Starter("Фільтр вентилятора й повне прибирання машини", "days", 7, 1, 7, 1,
+                "Почистити або замінити фільтр(и) вентилятора; повне прибирання машини.", _OM_CARE),
+        Starter("Калібрувальне тіло — перевірка нуля", "days", 30, 3, 30, 3,
+                "Перевірка калібрувальним тілом — щомісяця.", _OM_CALIBRATION),
+        Starter("Заземлення — огляд і опір", "days", 182, 14, 182, 14,
+                "Візуально й вимір опору — раз на 6 місяців (оператор або спеціаліст).", _OM_SERVICE),
+        Starter("Сервіс imes-icore із заміною зношуваних деталей", "days", 182, 21, 182, 21,
+                "Рекомендація виробника: ~6 місяців при кількох змінах, ~12 місяців при одній — "
+                "тоді змініть інтервал на 365 днів.", _OM_SERVICE),
+        Starter("Повна заміна МОР і чистка бака", "days", 14, 2, 14, 2,
+                "Лише для мокрої обробки (wet): повна заміна мастильно-охолоджувальної рідини, "
+                "бак — раз на 2 тижні. Для сухого верстата пункт видаліть.", _OM_COOLANT, wet_only=True),
     ],
     "furnace": [
-        ("Чистка камери й лотків", "cycles", 50, 5, 30, 5),
-        ("Огляд нагрівачів і ізоляції", "cycles", 200, 20, 90, 10),
-        ("Калібрування температури", "days", 180, 14, 180, 14),
+        Starter("Чистка камери й лотків", "cycles", 50, 5, 30, 5),
+        Starter("Огляд нагрівачів і ізоляції", "cycles", 200, 20, 90, 10),
+        Starter("Калібрування температури", "days", 180, 14, 180, 14),
     ],
     "slm": [
-        ("Чистка камери й рециркуляції порошку", "days", 14, 2, 14, 2),
-        ("Огляд і заміна ракеля", "layers", 30000, 3000, 30, 5),
-        ("Заміна фільтра", "days", 90, 10, 90, 10),
-        ("Калібрування лазера", "days", 180, 14, 180, 14),
+        Starter("Чистка камери й рециркуляції порошку", "days", 14, 2, 14, 2),
+        Starter("Огляд і заміна ракеля", "layers", 30000, 3000, 30, 5),
+        Starter("Заміна фільтра", "days", 90, 10, 90, 10),
+        Starter("Калібрування лазера", "days", 180, 14, 180, 14),
     ],
 }
+
+
+def machine_series(db: Session, eq: Equipment) -> str:
+    """«150i» / «250i» / «350i» — з портрета верстата в Налаштуваннях (той самий
+    ключ, що табло), без вгадування понад нього. Без верстата — порожньо."""
+    from app.models import Machine
+    from app.services.machines import machine_model_key
+
+    machine = db.get(Machine, eq.machine_id) if eq.machine_id else None
+    if machine is None:
+        return ""
+    key = machine_model_key(machine.name, getattr(machine, "portrait_model", "") or "")
+    return key.split("-", 1)[0]   # 350i-loader → 350i, 250i-dry → 250i
+
+
+def _is_dry(db: Session, eq: Equipment) -> bool:
+    from app.models import Machine
+    from app.services.machines import machine_model_key
+
+    machine = db.get(Machine, eq.machine_id) if eq.machine_id else None
+    return machine is not None and machine_model_key(
+        machine.name, getattr(machine, "portrait_model", "") or "").endswith("-dry")
+
+
+def starter_instruction(starter: Starter, series: str) -> str:
+    """Опис пункту з посиланням на сторінку посібника оператора своєї серії."""
+    pages = dict(starter.pages)
+    if not pages:
+        return starter.instruction
+    if series in pages:
+        ref = f"Посібник оператора {series} (OM), с. {pages[series]}."
+    else:
+        ref = "Посібник оператора (OM): " + " · ".join(f"{s} с. {n}" for s, n in starter.pages) + "."
+    return f"{starter.instruction} {ref}".strip()
 
 
 class PlanError(ValueError):
@@ -80,17 +149,24 @@ def plans_of(db: Session, equipment_id: int, *, active: Optional[bool] = True) -
 
 
 def add_starters(db: Session, eq: Equipment, user: Any, now: Optional[datetime] = None) -> int:
-    """Стартові пункти чернеткою — лише коли пунктів у обладнання ще немає."""
+    """Стартові пункти чернеткою — лише коли пунктів у обладнання ще немає.
+    Наявні пункти (зокрема старі чернетки) не переписуються ніколи."""
     if plans_of(db, eq.id, active=None):
         return 0
     now = now or datetime.now()
     allowed = allowed_measures(eq)
+    series = machine_series(db, eq) if eq.kind == "mill" else ""
+    dry = eq.kind == "mill" and _is_dry(db, eq)
     count = 0
-    for order, (title, measure, interval, warn, days, warn_days) in enumerate(STARTERS.get(eq.kind, [])):
+    for order, starter in enumerate(STARTERS.get(eq.kind, [])):
+        if starter.wet_only and dry:
+            continue
+        measure, interval, warn = starter.measure, starter.interval, starter.warn
         if measure not in allowed:
-            measure, interval, warn = "days", days, warn_days
+            measure, interval, warn = "days", starter.days, starter.warn_days
         db.add(MaintenancePlan(
-            equipment_id=eq.id, title=title, measure=measure, interval=interval, warn_before=warn,
+            equipment_id=eq.id, title=starter.title, measure=measure, interval=interval, warn_before=warn,
+            instruction=starter_instruction(starter, series),
             state=DRAFT, active=True, sort_order=order, created_at=now,
             created_by_id=getattr(user, "id", None),
         ))

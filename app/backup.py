@@ -54,6 +54,7 @@ from app.models import (
     EquipmentAgentCopy,
     EquipmentFile,
     EquipmentFileEvent,
+    EquipmentManual,
     EquipmentRuntimeDay,
     Feedback,
     FeedbackImage,
@@ -185,6 +186,7 @@ _TABLE_MODELS: list[Any] = [
     FileReplica,
     EquipmentFileEvent,
     EquipmentAgentCopy,
+    EquipmentManual,
     SyncLog,
     ClientNameAlias,
     ClientSenderMemory,
@@ -278,7 +280,7 @@ _ENCRYPTED_COLUMNS: dict[str, tuple[str, ...]] = {
 # менший за нинішній не тому, що копія часткова, а тому, що тих таблиць тоді
 # ще не було. Число росте разом із `_TABLE_MODELS` — і саме тому воно тут,
 # поруч зі списком, а не зашите в логіку відновлення.
-_NEW_SINCE_FLAG = 20  # + storage_targets, equipment_files, file_replicas, equipment_file_events (Ф3), equipment_agent_copies (Ф4)
+_NEW_SINCE_FLAG = 21  # + storage_targets, equipment_files, file_replicas, equipment_file_events (Ф3), equipment_agent_copies (Ф4), equipment_manuals
 
 
 def _row_to_dict(obj: Any) -> dict[str, Any]:
