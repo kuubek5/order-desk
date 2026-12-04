@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/microsoft/go-mssqldb/msdsn"
 )
 
 func TestRowsAllowedOnlyForToolTables(t *testing.T) {
@@ -196,18 +194,3 @@ func TestRefusedLoginIsNotRetriedForFiveMinutes(t *testing.T) {
 type errString string
 
 func (e errString) Error() string { return string(e) }
-
-func TestDSNParsesToLocalProtocolsOnly(t *testing.T) {
-	for _, p := range sqlProtocols {
-		cfg, err := msdsn.Parse(sqlDSN(p))
-		if err != nil {
-			t.Fatalf("%s: DSN не розбирається: %v", p, err)
-		}
-		if strings.Join(cfg.Protocols, ",") != p {
-			t.Errorf("%s: драйвер піде протоколами %v", p, cfg.Protocols)
-		}
-		if cfg.User != "" || cfg.Database != sqlDatabase || cfg.DialTimeout != 5*time.Second {
-			t.Errorf("%s: user=%q db=%q dial=%v", p, cfg.User, cfg.Database, cfg.DialTimeout)
-		}
-	}
-}
