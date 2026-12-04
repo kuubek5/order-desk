@@ -57,7 +57,9 @@ def mask(text: str) -> str:
     return _NON_ASCII.sub("•", text)
 
 
-def _get(target: Any, path: str, params: dict[str, str], timeout: int) -> dict[str, Any]:
+def _get(target: Any, path: str, params: dict[str, str], timeout: int,
+         refusals: Optional[dict[int, str]] = None) -> dict[str, Any]:
+    """`refusals` — свої тексти для кодів 404/429 (у бази й файлів вони різні)."""
     import requests
 
     if not getattr(target, "is_agent", False):
@@ -69,6 +71,8 @@ def _get(target: Any, path: str, params: dict[str, str], timeout: int) -> dict[s
         )
     except requests.RequestException as exc:
         raise AgentError(f"агент не відповів: {exc.__class__.__name__}") from None
+    if refusals and resp.status_code in refusals:
+        raise AgentError(refusals[resp.status_code])
     if resp.status_code == 404:
         raise AgentError("агент старий: розвідки файлів у ньому немає — поставити нову версію агента")
     if resp.status_code == 429:
@@ -355,3 +359,56 @@ def zip_peek(target: Any, path: str, entry: int, *, start: int = 0, limit: int =
         **({"кінець_файлу": True} if got_tail else {}),
         **_window(lines, start=start, limit=limit, tail=got_tail, grep=grep, width=width),
     }
+
+
+# ── База SmartControl (нові CORiTEC): облік фрез у локальному MS SQL ─────────
+#
+# Агент (`agent/sqlprobe.go`, 04.12.26) читає базу `SmartControl` входом Windows
+# — так само, як сам сервер SmartControl (`appsettings.json`: Integrated
+# Security). SQL зашитий в агенті: звідси йдуть лише режим, таблиця й кількість
+# рядків; рядки — лише з таблиць про фрези, колонки з іменами людей і секретами
+# агент вирізає сам. Тут ще й затираємо не-латиницю (як у файлах).
+
+SQL_TIMEOUT = 25
+SQL_MODES = ("whoami", "tables", "columns", "rows")
+SQL_MAX_ROWS = 50
+_SQL_REFUSALS = {
+    404: "агент старий: читання бази SmartControl у ньому немає — оновити агента кнопкою «Оновити агента»",
+    429: "агент уже читає базу — повторити за кілька секунд",
+}
+
+
+def _masked(value: Any) -> Any:
+    if isinstance(value, str):
+        return mask(value)
+    if isinstance(value, list):
+        return [_masked(v) for v in value]
+    if isinstance(value, dict):
+        return {mask(str(k)): _masked(v) for k, v in value.items()}
+    return value
+
+
+def sql_probe(target: Any, mode: str = "whoami", *, table: str = "", schema: str = "",
+              limit: int = 20) -> dict[str, Any]:
+    """Розвідка бази SmartControl через агента. Помилку самої бази (вхід Windows
+    не пустив, таблиці немає) агент віддає полем `error`, а не кодом — тут вона
+    стає `AgentError` з поясненням."""
+    if mode not in SQL_MODES:
+        raise AgentError(f"mode — {', '.join(SQL_MODES)}")
+    params = {"mode": mode}
+    if table:
+        params["table"] = table
+    if schema:
+        params["schema"] = schema
+    if mode == "rows":
+        params["limit"] = str(max(1, min(int(limit), SQL_MAX_ROWS)))
+    data = _masked(_get(target, "/sqlprobe", params, SQL_TIMEOUT, refusals=_SQL_REFUSALS))
+    error = data.get("error")
+    if error:
+        hint = ""
+        low = str(error).lower()
+        if "login failed" in low or "18456" in low or "cannot open database" in low:
+            hint = (" — вхід Windows не пустив користувача, під яким працює агент; читати базу без "
+                    "зміни прав на верстаті нічим (окреме рішення власника)")
+        raise AgentError(f"база SmartControl: {str(error)[:300]}{hint}")
+    return data

@@ -58,6 +58,30 @@ def tool_machine_files(db: Session, args: dict) -> dict[str, Any]:
     raise ToolError("`mode` — tops, list, peek або zip (типово list)")
 
 
+def tool_machine_sql(db: Session, args: dict) -> dict[str, Any]:
+    """База SmartControl на ПК нового CORiTEC через агента (`machine_files.sql_probe`)."""
+    from app.services.machines import list_machines, target_of
+
+    machines = list_machines(db)
+    wanted = str(args.get("machine") or "").strip().lower()
+    found = [m for m in machines if wanted and wanted in m.name.lower()]
+    if len(found) != 1:
+        names = ", ".join(m.name for m in (found or machines))
+        raise ToolError(f"`machine` має вказати рівно один верстат; є: {names}")
+    target = target_of(found[0])
+    mode = str(args.get("mode") or "whoami").strip().lower()
+    table = str(args.get("table") or "").strip()[:128]
+    schema = str(args.get("schema") or "").strip()[:128]
+    if mode in ("columns", "rows") and not table:
+        raise ToolError(f"для `{mode}` потрібна `table` — назва з mode=tables")
+    limit = _int_arg(args, "limit", default=20, low=1, high=machine_files.SQL_MAX_ROWS)
+    try:
+        return {"верстат": target.name, **machine_files.sql_probe(
+            target, mode, table=table, schema=schema, limit=limit)}
+    except machine_files.AgentError as exc:
+        raise ToolError(f"{target.name}: {exc}") from None
+
+
 MACHINE_FILE_TOOLS: tuple[Tool, ...] = (
     Tool(
         name="kmill_machine_files",
@@ -100,5 +124,35 @@ MACHINE_FILE_TOOLS: tuple[Tool, ...] = (
             "additionalProperties": False,
         },
         run=tool_machine_files,
+    ),
+    Tool(
+        name="kmill_machine_sql",
+        description=(
+            "База SmartControl на ПК нового CORiTEC (облік фрез: напрацювання, ресурс, "
+            "довжина, поломка) через агента — ЛИШЕ читання, входом Windows, як сам "
+            "SmartControl; на верстаті нічого не змінюється. mode=whoami (типово) — під ким "
+            "увійшли й чи є право читати; tables — назви таблиць і кількість рядків "
+            "(rows_allowed — чи можна дивитись рядки); columns (table) — колонки; rows "
+            "(table, limit ≤ 50) — рядки, лише з таблиць про фрези (таблиці й схеми про людей "
+            "агент не відкриває); колонки з іменами, логінами, адресами, секретами вирізано, "
+            "текст показано лише в колонках-назвах (назва фрези, тип, код, гніздо), решта — "
+            "«<текст N симв.>». SQL зашитий в агенті, лише спільна пам'ять/канал на ПК "
+            "верстата (без TCP), читання без блокувань (NOLOCK); відмову входу агент 5 хв "
+            "не повторює. Потрібен агент з 04.12.26. Літери поза латиницею затерто."
+        ),
+        schema={
+            "type": "object",
+            "properties": {
+                "machine": {"type": "string", "description": "Підрядок назви верстата (sec)."},
+                "mode": {"type": "string", "description": "whoami (типово), tables, columns або rows."},
+                "table": {"type": "string", "description": "Для columns і rows: назва таблиці з mode=tables."},
+                "schema": {"type": "string", "description": "Схема таблиці (типово dbo)."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50,
+                          "description": "Для rows: скільки рядків (типово 20)."},
+            },
+            "required": ["machine"],
+            "additionalProperties": False,
+        },
+        run=tool_machine_sql,
     ),
 )

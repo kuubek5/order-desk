@@ -417,6 +417,8 @@ func runServe(cfgPath string, cfg Config) {
 	// Розвідка файлів програми верстата — лише читання (discover.go).
 	mux.HandleFunc("/discover", authed(handleDiscover))
 	mux.HandleFunc("/peek", authed(handlePeek))
+	// База SmartControl — лише читання, фіксовані запити (sqlprobe.go, 04.12.26).
+	mux.HandleFunc("/sqlprobe", authed(handleSQLProbe))
 	// Копія тек програми верстата для KuubMill — лише читання (backup.go).
 	mux.HandleFunc("/backup", authed(handleBackup))
 	// Нова версія агента від CRM — лише з дійсним підписом (selfupdate.go).

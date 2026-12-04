@@ -287,3 +287,70 @@ def test_tool_passes_tail_grep_width_and_zip_through(monkeypatch, db_session):
     assert run(db_session, {"machine": "olejka", "mode": "zip", "file": 2})["файли"][0]["назва"] == "a.log"
     got = run(db_session, {"machine": "olejka", "mode": "zip", "file": 2, "entry": 1, "tail": True, "width": 1000})
     assert got["рядки"] == [line]
+
+
+# ── База SmartControl (`sql_probe`, `kmill_machine_sql`, 04.12.26) ───────────
+
+
+def test_sql_probe_sends_only_mode_table_and_limit_and_masks_names(monkeypatch):
+    calls = _agent(monkeypatch, {"/sqlprobe": lambda p: _Resp(payload={
+        "mode": p["mode"], "columns": ["Slot", "Name"], "rows": [[1, "Фреза Петренко"]]})})
+    out = machine_files.sql_probe(_target(), "rows", table="Tools", limit=500)
+    assert calls[0][1] == {"mode": "rows", "table": "Tools", "limit": "50"}
+    assert calls[0][2] == {"X-Agent-Token": "t"}
+    assert out["rows"] == [[1, "••••• ••••••••"]]
+    machine_files.sql_probe(_target(), "tables")
+    assert calls[1][1] == {"mode": "tables"}  # limit — лише для rows
+
+
+def test_sql_probe_explains_windows_login_refusal(monkeypatch):
+    _agent(monkeypatch, {"/sqlprobe": _Resp(payload={
+        "mode": "whoami", "error": "mssql: Login failed for user 'SEC\\SmartControlAdmin'."})})
+    with pytest.raises(machine_files.AgentError, match="вхід Windows не пустив"):
+        machine_files.sql_probe(_target())
+
+
+@pytest.mark.parametrize("status, words", [(404, "читання бази SmartControl"), (429, "уже читає базу"),
+                                           (503, "призупинено")])
+def test_sql_probe_refusals_say_what_to_do(monkeypatch, status, words):
+    _agent(monkeypatch, {"/sqlprobe": _Resp(status=status, text="x")})
+    with pytest.raises(machine_files.AgentError, match=words):
+        machine_files.sql_probe(_target())
+
+
+def test_sql_probe_rejects_unknown_mode_without_network(monkeypatch):
+    import requests
+
+    monkeypatch.setattr(requests, "get", lambda *a, **k: pytest.fail("мережі бути не мусить"))
+    with pytest.raises(machine_files.AgentError, match="mode"):
+        machine_files.sql_probe(_target(), "drop")
+
+
+def test_sql_tool_needs_one_machine_and_a_table_for_rows(monkeypatch, db_session):
+    import requests
+
+    from app.services import machines
+
+    monkeypatch.setattr(requests, "get", lambda *a, **k: pytest.fail("мережі бути не мусить"))
+    sec = SimpleNamespace(name="250i-Sec", enabled=True)
+    tolik = SimpleNamespace(name="250i-Tolik", enabled=True)
+    monkeypatch.setattr(machines, "list_machines", lambda db: [sec, tolik])
+    monkeypatch.setattr(machines, "target_of", lambda m: _target(name=m.name))
+    with pytest.raises(ToolError, match="рівно один верстат"):
+        mcp_tools_machine_files.tool_machine_sql(db_session, {})
+    with pytest.raises(ToolError, match="рівно один верстат"):
+        mcp_tools_machine_files.tool_machine_sql(db_session, {"machine": "250i"})
+    with pytest.raises(ToolError, match="потрібна `table`"):
+        mcp_tools_machine_files.tool_machine_sql(db_session, {"machine": "sec", "mode": "rows"})
+
+
+def test_sql_tool_returns_the_agent_answer(monkeypatch, db_session):
+    from app.services import machines
+
+    _agent(monkeypatch, {"/sqlprobe": _Resp(payload={"mode": "whoami", "login": "SEC\\SmartControlAdmin",
+                                                      "database": "SmartControl", "can_select_database": True})})
+    sec = SimpleNamespace(name="250i-Sec", enabled=True)
+    monkeypatch.setattr(machines, "list_machines", lambda db: [sec])
+    monkeypatch.setattr(machines, "target_of", lambda m: _target(name=m.name))
+    out = mcp_tools_machine_files.tool_machine_sql(db_session, {"machine": "sec"})
+    assert out["верстат"] == "250i-Sec" and out["database"] == "SmartControl" and out["can_select_database"] is True
