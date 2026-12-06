@@ -1166,3 +1166,66 @@ def test_monolith_flush_disc_is_not_offered(tmp_path):
     hint = disc_suggest.suggest("mono a2", _letter_of(tmp_path, 11.12), str(root))
     assert hint.heights == [16, 18]
     assert "zr14_14-Monolith-A2-x01" not in _names(hint)
+
+
+def test_missing_shade_warns_and_lists_live_shades_of_the_line(shop):
+    """Власник 06.12.26: дисків Monolith C4 / B4 і ПММА BL4 у цеху немає — цех
+    бере сусідній (C3, B3, B1). Картка лише попереджає й показує, що є; колір
+    не міняє."""
+    root, atts = shop
+    _disc(root, "zr", 16, "zr16_16-Monolith-C3-x7", [])
+    _disc(root, "zr", 16, "zr16_16-Monolith-C2-x8", [])
+    _disc(root, "zr", 16, "zr16_16-Emotions-C4-x9", [])  # інша лінія — не рахується
+    disc_suggest._scan_cache.clear()
+    hint = disc_suggest.suggest("моно C4", atts, str(root))
+    assert hint.missing_shade and hint.best is None and not hint.heights
+    # Та сама літера ближчими першими, далі ходові (A2 — чотири диски).
+    assert hint.other_shades == ["c3", "c2", "a2", "a3"]
+
+
+def test_missing_shade_skips_stale_discs(shop):
+    root, atts = shop
+    _disc(root, "zr", 16, "zr16_16-Monolith-C3-x7", [])
+    old = time.time() - (disc_suggest.STALE_DAYS + 5) * 86400
+    os.utime(root / "zr" / "16" / "zr16_16-Monolith-C3-x7.blk", (old, old))
+    disc_suggest._scan_cache.clear()
+    hint = disc_suggest.suggest("моно C4", atts, str(root))
+    assert "c3" not in hint.other_shades, "C3 не чіпали пів року — такого товару нема"
+    assert hint.other_shades[:1] == ["a2"]
+
+
+def test_shade_present_is_not_missing(shop):
+    root, atts = shop
+    hint = disc_suggest.suggest("моно A2", atts, str(root))
+    assert not hint.missing_shade and hint.other_shades == []
+    # Без кольору й з кодом опаку попередження про відтінок немає.
+    assert not disc_suggest.suggest("1000", atts, str(root)).missing_shade
+
+
+def test_missing_shade_card_warns_without_changing_colour():
+    from app.routers.deps import templates
+    from app.services.disc_suggest import Suggestion, Want
+
+    want = Want(family="Цирконій", line="monolith", shades=frozenset({"c4"}))
+    hint = Suggestion(want=want, note="дисків Monolith C4 у теці немає", missing_shade=True,
+                      other_shades=["c3", "c2", "a2", "a3", "a1", "b1"])
+    html = templates.get_template("_mail_disc_hint.html").render(hint=hint)
+    assert 'data-state="missing"' in html and "is-warn" in html
+    assert "диска Monolith C4 у теці немає" in html and "є C3, C2, A2, A3 +2" in html
+    none_left = Suggestion(want=want, note="…", missing_shade=True)
+    assert "інших відтінків цієї лінії теж немає" in templates.get_template(
+        "_mail_disc_hint.html").render(hint=none_left)
+
+
+def test_other_shades_reads_each_file_once_and_stops_at_the_budget(shop, monkeypatch):
+    root, atts = shop
+    for n in range(6):
+        _disc(root, "zr", 16, f"zr16_16-Monolith-C3-x{n}", [])
+    disc_suggest._scan_cache.clear()
+    calls = []
+    real = disc_suggest._touched_at
+    monkeypatch.setattr(disc_suggest, "_touched_at", lambda p: calls.append(p) or real(p))
+    monkeypatch.setattr(disc_suggest, "OTHER_SHADES_STATS", 2)
+    hint = disc_suggest.suggest("моно C4", atts, str(root))
+    assert len(calls) == len(set(calls)) <= 2
+    assert hint.other_shades[0] == "c3", "непрочитане вважаємо живим"

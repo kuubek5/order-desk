@@ -633,6 +633,10 @@ class Suggestion:
     why_not: dict[str, str] = field(default_factory=dict)
     # Усі прочитані диски з тим, що про них було відомо, — матеріал для навчання.
     pool: list[dict[str, Any]] = field(default_factory=list)
+    # Диска такого відтінку в теці немає зовсім (06.12.26, власник: лише
+    # попередити, колір лишає оператор) і які відтінки тієї ж лінії живі.
+    missing_shade: bool = False
+    other_shades: list[str] = field(default_factory=list)
 
     @property
     def new_tight(self) -> bool:
@@ -777,6 +781,10 @@ def _suggest(want: Want, result: Suggestion, attachments: list[Any], blanks_root
         discs = [d for d in everything if _matches(d, want)]
     if not discs:
         result.note = f"дисків {want.label()} у теці немає"
+        if want.shades and not want.code:
+            result.missing_shade = True
+            with perf.span("disc:other_shades"):
+                result.other_shades = other_shades(everything, want, active or {})
         return result
     with perf.span("disc:stl"):
         height = letter_height(attachments)
@@ -1159,6 +1167,58 @@ def _suggest(want: Want, result: Suggestion, attachments: list[Any], blanks_root
         result.alts = ranked[1:3]
     result.new_disc = f"новий диск {result.heights[0]} мм {want.label()}"
     return result
+
+
+OTHER_SHADES_STATS = 150
+
+
+def _shade_order(shade: str) -> tuple[str, float]:
+    match = re.match(r"([a-z]+)([\d.]+)$", shade)
+    return (match.group(1), float(match.group(2))) if match else (shade, 0.0)
+
+
+def other_shades(everything: list[DiscFile], want: Want, active: dict[str, datetime]) -> list[str]:
+    """Відтінки тієї ж лінії, які в цеху справді є, коли потрібного немає
+    (06.12.26: цех бере Monolith C3 замість C4, B3 замість B4 — дисків C4 і B4
+    немає). Спершу та сама літера шкали ближчими до потрібного (C4 → C3, C2),
+    далі решта — ходові першими. Живий відтінок — хоч один його диск у верстаті або чіпали за
+    `STALE_DAYS`; файл читається лише до першого живого диска відтінку.
+    Картка лише показує — колір обирає оператор (рішення власника)."""
+    kin = [d for d in everything
+           if d.height is not None and (not want.family or d.family == want.family)
+           and disc_line_fits(want.line, d.line) and d.code is None
+           and d.hipc == want.hipc and (not want.clear or d.clear)]
+    stale_before = time.time() - STALE_DAYS * 86400
+    by_shade: dict[str, list[DiscFile]] = {}
+    for disc in kin:
+        for shade in disc.shades - want.shades:
+            by_shade.setdefault(shade, []).append(disc)
+
+    # Файли лежать на шарі: кожен читається не більше разу, а всього — не
+    # більше `OTHER_SHADES_STATS` (лист без лінії — увесь цирконій теки). Що не
+    # встигли прочитати — живе, як і нечитаний файл у `_touched_at`.
+    touched_of: dict[Path, Optional[float]] = {}
+
+    def alive(disc: DiscFile) -> bool:
+        if disc.key in active:
+            return True
+        if disc.path not in touched_of:
+            if len(touched_of) >= OTHER_SHADES_STATS:
+                return True
+            touched_of[disc.path] = _touched_at(disc.path)
+        touched = touched_of[disc.path]
+        return touched is None or touched >= stale_before
+
+    live = [s for s, discs in by_shade.items() if any(alive(d) for d in discs)]
+    wanted = [_shade_order(s) for s in want.shades]
+
+    def rank(shade: str) -> tuple[int, float, str]:
+        letter, number = _shade_order(shade)
+        near = [abs(number - n) for w, n in wanted if w == letter]
+        # Інша літера — спершу ті, яких дисків у теці більше (ходові).
+        return (0, min(near), shade) if near else (1, -len(by_shade[shade]), shade)
+
+    return sorted(live, key=rank)
 
 
 def _touched_at(path: Path) -> Optional[float]:
