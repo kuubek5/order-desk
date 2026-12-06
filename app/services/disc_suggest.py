@@ -43,16 +43,20 @@ from app.services.stl_height import MAX_PLAUSIBLE_MM, _cached_z_extent, is_rotat
 # Мінімальний запас між висотою роботи й диска (власник 14.11.26, бліц: 0,5;
 # було 1 мм — цех ставить 13,4 мм на диск 14).
 MARGIN_MM = 0.5
-# Monolith іде на крок вище лише ВПРИТУЛ: коли до базової висоти лишається
-# менше цього (власник 14.11.26, бліц; було «завжди» — у 15 з 32 розбіжних
-# робіт цех узяв базову висоту: 9,4 мм на диск 12).
+# Monolith: запас на диску, що накриває роботу, менший за це — другим кандидатом
+# +2 кроки, більший — рівна висота (`_step_up_heights`; власник 06.12.26 «завжди
+# на крок, а то й на два вище» замість бліцу 14.11 «на крок лише впритул»).
 STEP_UP_WITHIN_MM = 2.0
+# Сусідні висоти дисків — через 2 мм (10, 12 … 22), лише 22 → 25 через 3.
+HEIGHT_STEP_MM = 2
 # Майже вирізаний диск — найімовірніше вже викинуто. Було 15 %, але «влазить
 # чи ні» тепер вирішує розстановка (disc_fit), а 15 % відкидали робочі диски:
 # x51 (Monolith A3.5 14) 14.11.26 Sum3D узяв, підказка — ні.
 NEARLY_USED = 0.05
-# Основи конструкцій не лягають щільно: проміжки, конектори, краї.
-PACKING = 1.8
+# Основи конструкцій не лягають щільно: проміжки, конектори, краї. Це лише
+# швидке сито перед справжньою розстановкою (disc_fit); було 1,8 — 3 рази за
+# 14 днів диск «замало площі» так і не дійшов до розстановки, а цех його взяв.
+PACKING = 1.5
 # Скільки дисків перевіряти справжньою розстановкою за одну підказку і скільки
 # часу на це можна витратити. Диски йдуть від найповніших (добити початий), і
 # 18.11.26 дванадцять спроб згоріли на майже повних 18 мм Monolith A1 — x06
@@ -60,7 +64,10 @@ PACKING = 1.8
 MAX_FIT_TRIES = 60
 # Початий диск, де розстановка місця не знайшла, усе одно показується (з
 # «розстав у Sum3D»), якщо вільно щонайменше стільки відсотків (власник 20.11.26).
-DOUBTFUL_SHOW_PCT = 30
+# Було 30: журнал підбору за 14 днів (06.12.26) — 12 разів «CRM: не влазить, а цех
+# поклав», і з вільним < 30 % такий диск не показувався зовсім. Він стоїть ПІСЛЯ
+# тих, де місце знайшлось, тож першого кандидата це не змінює.
+DOUBTFUL_SHOW_PCT = 15
 # Диск, файл якого Sum3D не переписував довше за стільки днів, не пропонується:
 # його, найімовірніше, вже викинули (власник 20.11.26: x136 Emotions A3 востаннє
 # брали у 2024, «99 % що його вже немає»; поріг — пів року). Sum3D переписує
@@ -172,6 +179,9 @@ def lines_conflict(wanted: Optional[str], got: Optional[str]) -> bool:
 
 
 STEP_UP_LINES = {"monolith"}
+# Мультиколор за назвою, але висоту беруть як звичайну — найменша, куди влазить
+# (власник 06.12.26: «Z-Nature як звичайний»).
+REGULAR_LINES = {"z-nature"}
 # Лінії, де диск «впритул» (запас < MARGIN_MM) показується ЗАПАСНИМ навіть поруч
 # зі звичайним початим (власник 29.11.26). Журнали Sum3D за пів року: Emotions із
 # запасом < 0,5 мм ставлять у ту саму висоту в 35 % робіт (13,5 мм на 14), Monolith —
@@ -423,6 +433,7 @@ def any_height_above(want: Want) -> bool:
 
 def target_heights(thickness: float, available: list[int], want: Want) -> tuple[list[int], str]:
     """Допустимі висоти диска й пояснення правила."""
+    available = sorted(available)
     need = thickness + MARGIN_MM
     fitting = [h for h in available if h >= need]
     if not fitting:
@@ -432,14 +443,45 @@ def target_heights(thickness: float, available: list[int], want: Want) -> tuple[
     why = f"≈{thickness:.1f} + запас {MARGIN_MM:g} → {base} мм"
     if any_height_above(want):
         return fitting, why + (" (ПММА: годиться й будь-який вищий)" if above is not None else "")
-    if want.line in STEP_UP_LINES and base - thickness < STEP_UP_WITHIN_MM:
-        if above is None:
-            return [base], why + f"; {LINES[want.line][0]} впритул, +1 крок — вищого немає"
-        return [above], why + (f"; {LINES[want.line][0]} впритул (запас < {STEP_UP_WITHIN_MM:g} мм)"
-                               f" → на крок вище, {above} мм")
+    if want.line in STEP_UP_LINES:
+        return _step_up_heights(thickness, available, base, why, LINES[want.line][0])
+    if want.line in REGULAR_LINES:
+        return [base], why + f" ({LINES[want.line][0]} — як звичайний: найменша, куди влазить)"
     if want.multilayer and above is not None:
         return [base, above], why + f" (мультиколор: {base} або {above})"
     return [base], why
+
+
+def _step_up_heights(thickness: float, available: list[int], base: int, why: str, label: str
+                     ) -> tuple[list[int], str]:
+    """Monolith (власник 06.12.26): «на один, а то й на два кроки вищий».
+
+    Крок рахується від диска, що ФІЗИЧНО накриває роботу (без запасу), — так
+    міряє й `disc_choice.height_steps`. Журнали Sum3D за пів року (Monolith):
+    накриває з запасом < 0,5 мм — сам він не годиться (запас), беруть +1 (53 %)
+    або +2 (42 %); запас 0,5–2 мм — +1 (64 %), +2 (24 %), рівно 11 %; запас ≥ 2 мм —
+    +1 (47 %), рівно (41 %), +2 лише 12 %. Тому першим завжди +1, другим — +2,
+    а коли запасу вистачає з лишком, другим рівна висота, і лише третім +2."""
+    covering = [h for h in available if h >= thickness]
+    low = covering[0] if covering else base
+    # Крок — це сусідня ФІЗИЧНА висота (2 мм; 22 → 25 — 3), а не сусідній елемент
+    # списку: коли проміжних висот у цеху немає, «+2» від 14 інакше стрибало б на
+    # 25 (робота 9002: 8,2 мм на 25 цех не ставить).
+    one = next((h for h in covering[1:] if h - low <= HEIGHT_STEP_MM + 1), None)
+    two = next((h for h in covering if one is not None and h > one and h - low <= 2 * HEIGHT_STEP_MM + 1), None)
+    if one is None:
+        return [base], why + f"; {label}: вищого поруч немає"
+    up = [two] if two is not None else []
+    slack = low - thickness
+    if slack < STEP_UP_WITHIN_MM:
+        heights = [one, *up]
+        return heights, why + f"; {label}: запас {slack:.1f} мм → на крок вище, {_or(heights)}"
+    heights = [one, low, *up]
+    return heights, why + f"; {label}: запас {slack:.1f} мм → {_or(heights)}"
+
+
+def _or(heights: list[int]) -> str:
+    return " або ".join(f"{h} мм" for h in heights)
 
 
 # ── Чи влізе ────────────────────────────────────────────────────────────────
@@ -910,8 +952,13 @@ def _suggest(want: Want, result: Suggestion, attachments: list[Any], blanks_root
     # (23.11.26: робота 8,2 мм отримувала першим 25 мм; цех так не ставить). На
     # один крок — як було. У ПММА всі вищі висоти за правилом, її це не зачіпає.
     step = next((h for h in available if h > max(heights)), max(heights))
-    far = [p for p in on_machine if p.height > step]
-    ordered = ([p for p in on_machine if p.height <= step]
+    # «На один крок» — фізичний (2 мм, 22 → 25), а не наступна висота, що є в теці:
+    # коли проміжних немає, 25 із верстата інакше ставав «на крок вищим» за 16.
+    # Monolith: +2 уже в правилі (власник 06.12.26), тож диск із верстата, ще
+    # вищий за нього, — після початих, як і «більше ніж на крок» (23.11.26).
+    near = max(heights) if want.line in STEP_UP_LINES else min(step, max(heights) + HEIGHT_STEP_MM + 1)
+    far = [p for p in on_machine if p.height > near]
+    ordered = ([p for p in on_machine if p.height <= near]
                + [p for p in picks if p.started and not p.on_machine] + far
                + [p for p in picks if not p.started and not p.on_machine])
     if chooser is not None and picks:
@@ -992,8 +1039,12 @@ def _suggest(want: Want, result: Suggestion, attachments: list[Any], blanks_root
         """Початі диски на один крок вищі за правило, куди робота влазить: до
         двох, від найповнішого. Лише коли на висотах за правилом такого немає."""
         higher = step
-        if higher <= max(heights) or masks is None:
+        # Лише справді на один крок вище: через розрив у висотах теки «наступна
+        # наявна» буває 25 після 16 (ревю 06.12.26).
+        if higher <= max(heights) or higher > max(heights) + HEIGHT_STEP_MM + 1 or masks is None:
             return []
+        if want.line in STEP_UP_LINES and len(heights) > 1:
+            return []  # Monolith: +2 уже в правилі, ще вище — ні
         candidates: list[tuple[float, DiscFile]] = []
         for disc in discs:
             if disc.height != higher or allowed(disc):
@@ -1023,7 +1074,8 @@ def _suggest(want: Want, result: Suggestion, attachments: list[Any], blanks_root
         """Один початий диск «впритул», куди робота влазить: диск із верстата, далі
         найповніший. Час вийшов — ще одна спроба на найпорожнішому: серед десятка
         майже повних саме він найімовірніше й підходить (лист 4121: x34, 68 %)."""
-        if masks is None:
+        # Monolith впритул цех не ставить (журнали Sum3D: 1,6 %) — лише вище.
+        if masks is None or want.line in STEP_UP_LINES:
             return []
         candidates: list[tuple[bool, float, DiscFile]] = []
         for disc in discs:

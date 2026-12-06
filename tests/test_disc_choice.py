@@ -616,6 +616,30 @@ def test_long_silence_is_skipped_not_invented(watched, db):
     assert disc_watch.observe(db, now=now) == 0 and _rows() == []
 
 
+def _live(rows, blank="b", used=0.1):
+    body = {"c": [[n, h, f, T0.isoformat(), T0.isoformat(), 1, 1] for n, h, f in rows],
+            "used": used, "units": 1, "height": 14, "mounted": [],
+            "group": ["Цирконій", "monolith", ["a2"], None, False]}
+    return disc_watch._event(T0, blank, body, 12.0, None)
+
+
+def test_live_choice_says_why_it_is_outside_the_exam():
+    """06.12.26: 358 живих виборів, а іспит на них — 0. Тепер видно чому."""
+    assert dc._live_gap(_live([["a", 14, 0.5]])) .startswith("узяли диск, якого серед початих не було")
+    assert dc._live_gap(_live([["b", 14, 0.5], ["a", 16, 0.5]])) == "іншого початого тієї ж висоти не було"
+    assert dc._live_gap(_live([["b", 14, 0.5], ["a", 14, 0.05]])) == "на інших тієї ж висоти не було місця"
+    assert dc._live_gap(_live([["b", 14, 0.5], ["a", 14, 0.6]])) == "у порівнянні"
+
+
+def test_exam_reports_live_choices_with_their_reasons():
+    exam = dc._Exam()
+    exam.run(MODEL, [_live([["b", 14, 0.5], ["a", 16, 0.5]])])
+    view = exam.view()["на_живих_виборах"]
+    assert view["чому_поза_порівнянням"] == {"іншого початого тієї ж висоти не було": 1}
+    # Висота й диск разом: 14 і 16 обидва накривають 12 мм — це вже порівняння.
+    assert view["висота_й_диск"]["нинішні правила"]["виборів"] == 1
+
+
 def test_disc_with_no_room_is_not_a_choice():
     body = {"c": [["a", 14, 0.05, T0.isoformat(), T0.isoformat(), 5, 2], ["b", 14, 0.6, T0.isoformat(), T0.isoformat(), 1, 1],
                   ["c", 14, None, T0.isoformat(), T0.isoformat(), 1, 1]],

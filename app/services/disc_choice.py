@@ -487,6 +487,10 @@ class _Exam:
     by_operator: dict[int, _Tally] = field(default_factory=lambda: defaultdict(_Tally))
     by_month: dict[str, _Tally] = field(default_factory=lambda: defaultdict(_Tally))
     live: _Tally = field(default_factory=_Tally)
+    live_full: dict[str, _Tally] = field(default_factory=lambda: defaultdict(_Tally))
+    """Живі вибори, висота й диск разом: правила проти вивченого."""
+    live_out: Counter = field(default_factory=Counter)
+    """Чому живий вибір не потрапив у порівняння тієї самої висоти."""
     pairs: dict[str, Counter] = field(default_factory=lambda: defaultdict(Counter))
     """(лінія, звичка) → скільки разів влучила лише вона / лише ваги."""
     bins: dict[int, list[int]] = field(default_factory=lambda: defaultdict(lambda: [0, 0]))
@@ -494,6 +498,8 @@ class _Exam:
     def run(self, model: dict[str, Any], events: list[Event]) -> None:
         for event in events:
             found = _same_height(event, strict=True)
+            if event.live:
+                self.live_out[_live_gap(event)] += 1
             if found is not None:
                 x, chosen = found
                 values = x @ _weights(model, event.bucket, event.operator)
@@ -526,6 +532,9 @@ class _Exam:
                            [event.heights[i] for i in rows], event.x[rows], event.operator)
             self.full[LEARNED].add(_rank(values, picked))
             self.full["нинішні правила"].add(_rank(_rule_scores(event, rows), picked))
+            if event.live:
+                self.live_full[LEARNED].add(_rank(values, picked))
+                self.live_full["нинішні правила"].add(_rank(_rule_scores(event, rows), picked))
         elif found is not None:
             values, picked = within(model, event.bucket, event.operator, found[0]), found[1]
         else:
@@ -558,8 +567,22 @@ class _Exam:
             "диск_і_висота_разом": {name: t.view() for name, t in self.full.items()},
             "за_оператором": {str(k): t.view() for k, t in sorted(self.by_operator.items())},
             "за_місяцем": {k: t.view() for k, t in sorted(self.by_month.items())},
-            "на_живих_виборах": self.live.view(),
+            "на_живих_виборах": {**self.live.view(),
+                                 "висота_й_диск": {name: t.view() for name, t in self.live_full.items()},
+                                 "чому_поза_порівнянням": dict(self.live_out.most_common())},
         }
+
+
+def _live_gap(event: Event) -> str:
+    """Чому живий вибір (не) порівнюється серед дисків тієї самої висоти."""
+    if event.chosen < 0:
+        return "узяли диск, якого серед початих не було (новий чи давно не бачений)"
+    same = [i for i, h in enumerate(event.heights) if h == event.height]
+    if len(same) < 2:
+        return "іншого початого тієї ж висоти не було"
+    if sum(1 for i in same if event.feasible[i] or i == event.chosen) < 2:
+        return "на інших тієї ж висоти не було місця"
+    return "у порівнянні"
 
 
 def examine(events: list[Event]) -> _Exam:

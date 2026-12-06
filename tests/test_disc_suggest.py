@@ -40,9 +40,15 @@ def _fresh_fit_cache():
     ("пмма A2", 11.0, [12, 14, 16, 18, 20, 22, 25]),
     ("воск", 11.0, [12]),  # віск і далі — саме ця висота
     ("емо A2", 12.5, [14, 16]),  # мультиколор: ця або ще одна вище
-    ("моно A2", 12.5, [16]),  # 14 впритул (1,5 мм < 2) → Monolith на крок вище
-    ("моно A2", 11.6, [14, 16]),  # до 14 запас 2,4 мм — кроку немає, як мультиколор
+    # Monolith (власник 06.12.26): крок — від диска, що накриває роботу.
+    ("моно A2", 12.5, [16, 18]),  # 14 накриває з запасом 1,5 → +1 першим, +2 другим
+    ("моно A2", 11.6, [14, 16]),  # 12 накриває з 0,4 (менше запасу) → 14, далі 16
+    ("моно A2", 9.0, [12, 14]),  # 10 накриває з запасом 1,0 (тісно) → +1, +2
+    ("моно A2", 7.5, [12, 10, 14]),  # 10 з запасом 2,5 — вільно: +1, рівно, +2
     ("моно A2", 23.5, [25]),  # впритул, а вищого за 25 немає
+    ("моно A2", 21.0, [25]),  # 22 накриває, +1 = 25, +2 немає
+    ("z nat a2", 12.5, [14]),  # Z-Nature — як звичайний (власник 06.12.26)
+    ("stml a2", 12.5, [14, 16]),  # Katana: впритул або +1
     ("пмма A2", 24.5, [25]),  # 25,0 — запас 0,5 мм (власник 14.11.26; було 1 мм)
     ("пмма A2", 24.6, []),  # 25,1 — такого диска немає
 ])
@@ -95,7 +101,8 @@ def shop(tmp_path):
 def test_monolith_gets_started_disc_one_step_higher(shop):
     root, atts = shop
     hint = disc_suggest.suggest("моно A2", atts, str(root))
-    # 10 мм × 1.25 = 12,5 + 1 = 13,5 → 14; Monolith → 16.
+    # 10 мм × 1.25 = 12,5: накриває 14 (запас 1,5) → Monolith 16; 18 у цій
+    # теці немає, тож +2 не буває (власник 06.12.26).
     assert hint.heights == [16]
     assert hint.best is not None and hint.best.name == "zr16_16-Monolith-A2-x37"
     assert hint.best.started
@@ -219,9 +226,9 @@ def test_pmma_takes_any_taller_disc_and_finishes_the_fullest_started_one(tmp_pat
     assert order[2] == "pmma12_12-a2-x20", "новий — найнижчий, що підходить"
     assert hint.new_disc.startswith("новий диск 10 мм")
 
-    # Цирконій правило не змінилось: Monolith 8 мм — 10 або 12 (мультиколор), не 25.
+    # Цирконій — не «будь-яка вища»: Monolith 8 мм — 12, 10 або 14, але не 25.
     mono = disc_suggest.want_of("моно A2")
-    assert disc_suggest.target_heights(8.0, [10, 12, 14, 25], mono)[0] == [10, 12]
+    assert disc_suggest.target_heights(8.0, [10, 12, 14, 25], mono)[0] == [12, 10, 14]
 
 
 def test_pmma_card_says_from_height_not_a_list():
@@ -339,15 +346,18 @@ def test_disc_on_machine_may_be_higher_than_the_rule(shop):
     робота влазить. Нижчий за правило — ні (Monolith +1 крок лишається)."""
     root, atts = shop
     _disc(root, "zr", 18, "zr18_18-Monolith-A2-x53", [])
+    _disc(root, "zr", 20, "zr20_20-Monolith-A2-x55", [])
     _disc(root, "pmma", 18, "pmma18_18-a2-x283", [])
     disc_suggest._scan_cache.clear()
     seen = datetime(2026, 11, 14, 9)
     hint = disc_suggest.suggest("моно A2", atts, str(root), active={"18-monolith-a2-x53": seen})
-    assert hint.heights == [16]
+    assert hint.heights == [16, 18]  # власник 06.12.26: +1, далі +2
     assert hint.best is not None and hint.best.name == "zr18_18-Monolith-A2-x53" and hint.best.on_machine
-    # Без верстата 18 мм не пропонується — правило висоти як було.
+    # Monolith вище за +2 — і з верстата лише після початих за правилом (ревю 06.12.26).
+    high = disc_suggest.suggest("моно A2", atts, str(root), active={"20-monolith-a2-x55": seen})
+    assert high.best is not None and high.best.name != "zr20_20-Monolith-A2-x55"
     plain = disc_suggest.suggest("моно A2", atts, str(root))
-    assert all(p.height == 16 for p in [plain.best, *plain.alts] if p)
+    assert all(p.height in (16, 18) for p in [plain.best, *plain.alts] if p)
     # ПММА: правило «найменша висота» (12), але на верстаті стоїть 18 — його.
     pmma = disc_suggest.suggest("пмма A2", atts, str(root), active={"18-a2-x283": seen})
     assert pmma.best is not None and pmma.best.name == "pmma18_18-a2-x283"
@@ -658,13 +668,15 @@ def test_started_one_step_higher_goes_before_a_new_disc(tmp_path):
     _disc(root, "zr", 20, "zr20_20-Monolith-D3-x06", USED)  # початий на крок вищий
     _disc(root, "zr", 20, "zr20_20-Monolith-D3-x08", [])  # новий вищий — ні
     _disc(root, "zr", 22, "zr22_22-Monolith-D3-x09", USED)  # на два кроки — ні
-    # 11,6 × 1,25 = 14,5 мм: 16 впритул → Monolith лише 18.
+    # 11,6 × 1,25 = 14,5 мм: 16 накриває з запасом 1,5 → Monolith 18, далі 20
+    # (власник 06.12.26). Початий 20 — уже за правилом, і перед новим 18.
     hint = disc_suggest.suggest("mono d3", _letter_of(tmp_path, 11.6), str(root))
-    assert hint.heights == [18]
-    assert _names(hint) == ["zr20_20-Monolith-D3-x06", "zr18_18-Monolith-D3-x07"]
+    assert hint.heights == [18, 20]
+    assert _names(hint)[:2] == ["zr20_20-Monolith-D3-x06", "zr18_18-Monolith-D3-x07"]
+    assert "zr22_22-Monolith-D3-x09" not in _names(hint), "на три кроки — ні"
     assert hint.best.started and hint.best.fit is True
     html = templates.get_template("_mail_disc_hint.html").render(hint=hint)
-    assert "(диск вищий)" in html and "новий диск 18 мм Monolith D3" in html
+    assert "новий диск 18 мм Monolith D3" in html
 
 
 def test_started_of_the_right_height_hides_the_higher_one(tmp_path):
@@ -674,7 +686,7 @@ def test_started_of_the_right_height_hides_the_higher_one(tmp_path):
     _disc(root, "zr", 18, "zr18_18-Monolith-D3-x01", USED)
     _disc(root, "zr", 20, "zr20_20-Monolith-D3-x06", USED)
     hint = disc_suggest.suggest("mono d3", _letter_of(tmp_path, 11.6), str(root))
-    assert hint.heights == [18]
+    assert hint.heights == [18, 20]
     assert _names(hint)[0] == "zr18_18-Monolith-D3-x01"
 
 
@@ -692,7 +704,11 @@ def test_higher_started_disc_must_be_fresh_and_have_room(tmp_path, monkeypatch):
     os.utime(path, None)
     disc_suggest._fit_cache.clear()
     monkeypatch.setattr(disc_suggest.disc_fit, "fits_on", lambda *a, **k: False)
-    assert "zr20_20-Monolith-D3-x06" not in _names(disc_suggest.suggest("mono d3", atts, str(root))), "місця немає"
+    # 20 мм тепер за правилом (+2, власник 06.12.26): розстановка місця не знайшла,
+    # але вільно багато — показано «розстав у Sum3D», не «влазить» (як 20.11.26).
+    hint = disc_suggest.suggest("mono d3", atts, str(root))
+    shown = {p.name: p for p in [hint.best, *hint.alts] if p}
+    assert shown["zr20_20-Monolith-D3-x06"].fit is False, "місця немає — не «влазить»"
 
 
 def test_katana_series_are_known_by_their_disc_names(tmp_path):
@@ -732,10 +748,11 @@ def test_far_higher_disc_on_machine_goes_after_started_of_the_right_height(tmp_p
     _disc(root, "zr", 18, "zr18_18-Monolith-A2-x03", USED)
     _disc(root, "zr", 25, "zr25_25-Monolith-A2-x40", USED)
     seen = datetime(2026, 11, 23, 9)
-    atts = _letter_of(tmp_path, 8.0)  # 10 мм → 14 (запас 4) → мультиколор 14/16
+    atts = _letter_of(tmp_path, 8.0)  # 10 мм → 14 (запас 4) → Monolith 16, 14, 18 (06.12.26)
     hint = disc_suggest.suggest("mono a2", atts, str(root), active={"25-monolith-a2-x40": seen})
-    assert hint.heights == [14, 16]
-    assert _names(hint) == ["zr14_14-Monolith-A2-x01", "zr16_16-Monolith-A2-x02", "zr25_25-Monolith-A2-x40"]
+    assert hint.heights == [16, 14, 18]
+    assert _names(hint) == ["zr16_16-Monolith-A2-x02", "zr14_14-Monolith-A2-x01", "zr18_18-Monolith-A2-x03"]
+    assert "zr25_25-Monolith-A2-x40" not in _names(hint), "25 з верстата — після початих за правилом"
     # На один крок вищий — перший, як і був (власник 14.11.26).
     near = disc_suggest.suggest("mono a2", atts, str(root), active={"18-monolith-a2-x03": seen})
     assert _names(near)[0] == "zr18_18-Monolith-A2-x03"
@@ -751,7 +768,7 @@ def test_far_higher_disc_on_machine_does_not_hide_the_one_step_higher(tmp_path):
     (root / "zr" / "18" / "zr18_18-Monolith-A2-x03.blk").write_bytes(_blank([]))
     hint = disc_suggest.suggest("mono a2", _letter_of(tmp_path, 10.0), str(root),
                                 active={"25-monolith-a2-x40": datetime(2026, 11, 23, 9)})
-    assert hint.heights == [16, 18]
+    assert hint.heights == [18, 16, 20]
     assert _names(hint)[:2] == ["zr20_20-Monolith-A2-x05", "zr25_25-Monolith-A2-x40"]
 
 
@@ -1125,3 +1142,27 @@ def test_other_lines_still_hide_tight_beside_a_normal_started_disc(tmp_path, mat
     hint = disc_suggest.suggest(material, _letter_of(tmp_path, 11.14), str(root))
     assert hint.best is not None
     assert not any(n.startswith("zr14") for n in _names(hint))
+
+
+def test_monolith_does_not_jump_over_missing_heights(tmp_path):
+    """Ревю 06.12.26: у теці лише 14, 16 і 25 — «крок вище» за 16 не 25."""
+    root = tmp_path / "discs"
+    disc_suggest._scan_cache.clear()
+    _disc(root, "zr", 14, "zr14_14-Monolith-A2-x01", USED)
+    _disc(root, "zr", 16, "zr16_16-Monolith-A2-x02", [])
+    _disc(root, "zr", 25, "zr25_25-Monolith-A2-x03", USED)
+    hint = disc_suggest.suggest("mono a2", _letter_of(tmp_path, 10.0), str(root))  # 12,5 мм
+    assert hint.heights == [16]
+    assert "zr25_25-Monolith-A2-x03" not in _names(hint)
+
+
+def test_monolith_flush_disc_is_not_offered(tmp_path):
+    """Monolith впритул цех не ставить: 13,9 мм на початий 14 — ні, лише 16/18."""
+    root = tmp_path / "discs"
+    disc_suggest._scan_cache.clear()
+    _disc(root, "zr", 14, "zr14_14-Monolith-A2-x01", USED)
+    _disc(root, "zr", 16, "zr16_16-Monolith-A2-x02", [])
+    _disc(root, "zr", 18, "zr18_18-Monolith-A2-x03", [])
+    hint = disc_suggest.suggest("mono a2", _letter_of(tmp_path, 11.12), str(root))
+    assert hint.heights == [16, 18]
+    assert "zr14_14-Monolith-A2-x01" not in _names(hint)
