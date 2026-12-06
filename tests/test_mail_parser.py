@@ -380,3 +380,54 @@ def test_forward_marker_in_the_body_is_enough():
     )
 
     assert result["client_name_guess"] == "Стоматологія Люмі"
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # 06.12.26: «колір: А3,5» давало «А3» — кома різала половинку відтінку,
+        # і картка ставила A3 замість A3.5 (листи 4087, 4164, 4187, 4926).
+        ("колір: А3,5", "А3,5"),
+        ("Колір - A3,5 моноліт", "A3,5 моноліт"),
+        ("цирконій колір А3,5", "А3,5"),
+        ("колір: моноліт А3,5\nкількість 2", "моноліт А3,5"),
+        ("колір: B3.5", "B3.5"),
+        # Кома як роздільник переліку лишається роздільником.
+        ("колір: A2, кількість 3", "A2"),
+        ("колір: A3, 5 шт", "A3"),
+        ("Матеріал: Monolith, колір A3,5", "Monolith"),
+    ],
+)
+def test_colour_keyword_keeps_the_decimal_half_shade(text, expected):
+    assert guess_fields_from_text(text)["material_color_guess"] == expected
+
+
+def test_family_reads_slash_half_shade():
+    assert guess_material_color_family("Multilayer Monolith A3/5 2 коронки") == "Monolith A3/5"
+    assert guess_material_color_family("моно А3,5") == "моно А3,5"
+
+
+def test_colour_keyword_still_splits_on_a_non_half_comma():
+    # Половинка у Vita лише «,5»; «A2,3 шт» — колір і кількість через кому.
+    assert guess_fields_from_text("колір: A2,3 шт")["material_color_guess"] == "A2"
+    assert guess_fields_from_text("колір: A2,50 шт")["material_color_guess"] == "A2"
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # Ревʼю 06.12.26: кома після НЕ-A3 — це кількість, а не половинка.
+        ("колір: A2,5 коронок", "A2"),
+        ("колір: А1,5 шт", "А1"),
+        ("колір: A3,50 шт", "A3"),
+        ("колір: А 3,5", "А 3,5"),
+    ],
+)
+def test_only_a3_has_a_half_shade_in_the_colour_keyword(text, expected):
+    assert guess_fields_from_text(text)["material_color_guess"] == expected
+
+
+def test_family_half_shade_is_only_a3():
+    assert guess_material_color_family("моно A2,5 шт") == "моно A2"
+    assert guess_material_color_family("Monolith A3/50") == "Monolith A3"
+    assert guess_material_color_family("Monolith A3.5") == "Monolith A3.5"

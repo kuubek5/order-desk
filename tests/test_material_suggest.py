@@ -634,3 +634,30 @@ def test_katana_stays_when_the_shop_never_writes_stml():
 
     with _katana_session(stml=False) as session:
         assert best_material(session, "Katana A1", None) == "katana a1"
+
+
+def test_guess_without_half_shade_takes_it_from_the_letter():
+    """06.12.26: здогад «А3» (старий розбір «колір: А3,5» різав кому), а в листі
+    «А3,5» — картка ставила A3. Лист правий, коли в ньому лише половинка; коли
+    там обидва відтінки — здогад не чіпаємо."""
+    from app.services.material_suggest import best_material, guess_shades
+
+    assert guess_shades("А3", "Добрий день\nколір: А3,5 моноліт") == ["a3.5"]
+    assert guess_shades("моноліт А3", "Monolith A3/5") == ["a3.5"]
+    assert guess_shades("A3", "11 — A3, 21 — A3,5") == ["a3"]
+    assert guess_shades("A3", "колір A3") == ["a3"]
+    assert guess_shades("A3", None) == ["a3"]
+    assert guess_shades("A2", "колір: A3,5") == ["a2"], "інший відтінок здогаду не підміняємо"
+    assert guess_shades("A3.5", "колір A3") == ["a3.5"]
+    with _canon_session() as session:
+        assert best_material(session, "моноліт А3", "Monolith\nколір: А3,5") == "mono a3,5"
+        assert best_material(session, "А3", "Emotions колір: А3,5") == "emo a3.5"
+        assert best_material(session, "моноліт А3", "Monolith A3") == "mono a3"
+
+
+def test_half_shade_upgrade_is_only_a3():
+    from app.services.material_suggest import guess_shades
+
+    assert guess_shades("A2", "колір B2.5") == ["a2"]
+    assert guess_shades("B3", "B3,5") == ["b3"]
+    assert guess_shades("A3 A2", "A3,5 A2") == ["a3.5", "a2"]

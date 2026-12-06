@@ -100,7 +100,7 @@ def _judge(db: Session, email: EmailMessage, order: Order, habit: Optional[str])
     op_shades = ms.shades_in(operator)
     op_shade = op_shades[0] if len(op_shades) == 1 else None
     sys_word = splint or ms.canonical_material_word(db, guess, context)
-    sys_shades = [] if splint else (ms.shades_in(guess) or shades)
+    sys_shades = [] if splint else (ms.guess_shades(guess, context) or shades)
 
     if (system and match_key(system) == op_key) or (not system and guess and match_key(guess) == op_key):
         verdict = MATCH
@@ -122,7 +122,7 @@ def _judge(db: Session, email: EmailMessage, order: Order, habit: Optional[str])
 
     if not op_shade:
         shade_where = "без відтінку"
-    elif op_shade in shades or op_shade in ms.shades_in(guess):
+    elif op_shade in shades or op_shade in ms.guess_shades(guess, context):
         shade_where = "у листі"
     elif op_shade in name_shades:
         shade_where = "лише в назвах файлів"

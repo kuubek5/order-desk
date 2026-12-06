@@ -494,8 +494,24 @@ def canonical_material(
     return f"{word} {want}"
 
 
+def guess_shades(guess: str | None, context: str | None) -> list[str]:
+    """Відтінки здогаду, доповнені половинкою з тексту листа. Здогад міг
+    загубити «,5» (старий розбір «колір: А3,5» → «А3», назва без половинки):
+    коли здогад каже `a3`, а в тексті (тема, слова замовника, назви архівів)
+    стоїть лише `a3.5` і жодного `a3`, —
+    це той самий відтінок, і правий лист. Обидва в листі — нічого не міняємо."""
+    found = shades_in(guess)
+    if not found or not context:
+        return found
+    text = shades_in(context)
+    # Половинка в класичній шкалі Vita лише одна — A3.5.
+    if "a3" in found and "a3.5" in text and "a3" not in text:
+        return ["a3.5" if s == "a3" else s for s in found]
+    return found
+
+
 def _wanted_shades(guess: str | None, shades: list[str] | None, context: str | None) -> list[str]:
-    return [_shade_key(s) for s in (shades or [])] or shades_in(guess) or shades_in(context)
+    return [_shade_key(s) for s in (shades or [])] or guess_shades(guess, context) or shades_in(context)
 
 
 def _code_badge(session: Session, code: str | None) -> str | None:
