@@ -1574,6 +1574,9 @@ tr.mguard-row > td:last-child { box-shadow: inset -4px 0 0 var(--alarm); }
 .fpower-btn:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
 .fpower-more { pointer-events: auto; justify-self: center; font-size: .78rem; color: var(--ink-3);
   background: var(--card); padding: 3px 10px; border-radius: 999px; }
+/* Вкладка з помилкою в році (_tab_year_typo.html) — та сама смуга; коли
+   вгорі вже висить піч, ця сідає вниз, щоб не лягти поверх. */
+#fpower-slot:has(.fpower) + #tabtypo-slot .fpower { top: auto; bottom: 12px; }
 @media (max-width: 760px) {
   .fpower-strip { grid-template-columns: auto minmax(0, 1fr); }
   .fpower-btn { grid-column: 1 / -1; justify-self: start; }

@@ -144,11 +144,12 @@ def absent_tab_streaks() -> dict[str, int]:
 def _reset_absent_streaks_for_tests() -> None:
     """Скинути ВЕСЬ процесний стан листингу: лічильники відсутності, попереджені
     дивні назви, останній листинг без сьогоднішньої вкладки."""
-    global _missing_today_reported
+    global _missing_today_reported, _tab_year_typo
     with _absent_lock:
         _absent_streak.clear()
     _odd_titles_warned.clear()
     _missing_today_reported = None
+    _tab_year_typo = None
 
 
 def _listing_is_trustworthy(
@@ -626,10 +627,16 @@ def _report_missing_today(
     невидимий символ у назві видно лише так). Один запис на кожен НОВИЙ
     листинг, не щохвилини: лабораторія законно створює вкладку пізніше.
     """
-    global _missing_today_reported
+    global _missing_today_reported, _tab_year_typo
     if not raw_titles or tab_name_for(today) in dated_titles or _weekend_on_friday_tab(today, dated_titles):
         _missing_today_reported = None
+        _tab_year_typo = None
         return
+    typos = _year_typo_titles(today, raw_titles)
+    _tab_year_typo = (
+        TabYearTypo(typos[0], tab_name_for(today), _accept_fallback_tab(today, dated_titles))
+        if typos else None
+    )
     snapshot = tuple(raw_titles)
     if snapshot == _missing_today_reported:
         return
@@ -638,6 +645,9 @@ def _report_missing_today(
         "Синк: вкладки за сьогодні (%s) немає серед датованих; листинг: %r",
         tab_name_for(today), raw_titles,
     )
+    hint = (
+        f"; схоже, «{typos[0]}» — це сьогоднішня з помилкою в році" if typos else ""
+    )
     session.add(
         SyncLog(
             direction="sheet_to_db",
@@ -645,10 +655,61 @@ def _report_missing_today(
             status="skipped",
             message=(
                 f"вкладки за сьогодні ({tab_name_for(today)}) немає серед датованих; "
-                f"у таблиці є: {raw_titles!r}"
+                f"у таблиці є: {raw_titles!r}{hint}"
             ),
         )
     )
+
+
+@dataclass(frozen=True)
+class TabYearTypo:
+    """Сьогоднішня вкладка з помилкою в році (07.12.26: «07.12.16»)."""
+
+    title: str           # як вкладку назвали в таблиці
+    expected: str        # як мала б зватись
+    fallback: str | None  # куди тим часом лягають прийняті листи
+
+
+# Стан у памʼяті процесу (як `_missing_today_reported`): ставить і знімає
+# лише синк, читає банер на кожному екрані (`/sheets/tab-typo`).
+_tab_year_typo: TabYearTypo | None = None
+
+
+def tab_year_typo() -> TabYearTypo | None:
+    return _tab_year_typo
+
+
+def _year_typo_titles(today: date, raw_titles: list[str]) -> list[str]:
+    """Вкладки з сьогоднішнім днем і місяцем, але ІНШИМ роком.
+
+    07.12.26 вкладку понеділка назвали «07.12.16»: `parse_sheet_tab` не бере
+    2016 рік узагалі, тож для CRM сьогоднішньої вкладки не було, черга
+    «Сьогодні» стояла порожня, а прийняття листів (найсвіжіша вкладка
+    ≤ сьогодні) пів ранку писало рядки в п'ятничну «04.12.26». Журнал синку
+    про це казав, але його ніхто не читав. Рік тут не перевіряється навмисно —
+    саме він і помилковий; день і місяць мусять збігтись точно, інакше це
+    звичайна стара вкладка.
+    """
+    out = []
+    for raw in raw_titles:
+        title = canonical_tab_title(raw)
+        if not _DATE_TAB_RE.fullmatch(title):
+            continue
+        day, month, year = (int(part) for part in title.split("."))
+        if (day, month) == (today.day, today.month) and year != today.year % 100:
+            out.append(title)
+    return out
+
+
+def _accept_fallback_tab(today: date, dated_titles: set[str]) -> str | None:
+    """Найсвіжіша датована вкладка ≤ сьогодні — те саме правило, за яким
+    прийняття листа шукає вкладку (`latest_worksheet_on_or_before`)."""
+    best: tuple[date, str] | None = None
+    for title in dated_titles:
+        day = _parse_tab_date(title)
+        if day is not None and day <= today and (best is None or day > best[0]):
+            best = (day, title)
+    return best[1] if best else None
 
 
 def _configuration(session: Session) -> tuple[str, str]:

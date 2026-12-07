@@ -1,0 +1,18 @@
+{# Сьогоднішня вкладка з помилкою в році (07.12.26: «07.12.16» замість
+   «07.12.26»; `sheet_sync_service.tab_year_typo`). Смуга на кожному екрані —
+   та сама, що й «піч без зв'язку» (.fpower). Кнопки «Зрозуміло» немає
+   свідомо: смуга зникає сама, щойно вкладку перейменують і синк її побачить.
+   Порожньо — нічого. #}
+{% if typo %}
+<div class="fpower" role="alert" aria-live="polite">
+<section class="fpower-strip is-open">
+    <div class="fpower-ico" aria-hidden="true">
+        <svg class="fpower-ic" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+    </div>
+    <div class="fpower-text">
+        <div class="fpower-title">Вкладку за сьогодні названо «<span class="mono">{{ typo.title }}</span>» — помилка в році</div>
+        <div class="fpower-line">CRM її не бачить: черга «Сьогодні» порожня{% if typo.fallback %}, а прийняті листи лягають у вкладку <span class="mono">{{ typo.fallback }}</span>{% endif %}. Перейменуйте вкладку в Google Таблиці на «<span class="mono">{{ typo.expected }}</span>» — CRM підхопить за хвилину.</div>
+    </div>
+</section>
+</div>
+{% endif %}

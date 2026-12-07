@@ -128,6 +128,10 @@
        сервер віддає порожньо. #}
     <div id="fpower-slot" hx-get="/furnace-power/slot" hx-trigger="load delay:800ms, every 20s[!document.hidden]"
          hx-target="this" hx-swap="innerHTML"></div>
+    {# Сьогоднішня вкладка з помилкою в році (07.12.26: «07.12.16») — CRM
+       не бачить дня, прийняття пише в п'ятничну. Стан у памʼяті синку. #}
+    <div id="tabtypo-slot" hx-get="/sheets/tab-typo" hx-trigger="load delay:900ms, every 30s[!document.hidden]"
+         hx-target="this" hx-swap="innerHTML"></div>
     {% endif %}
     {% include "_update_overlay.html" %}
     {# Зона спливаючих сповіщень. Вигляд (скляна/картка), позиція і перелік

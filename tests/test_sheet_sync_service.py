@@ -1165,3 +1165,83 @@ def test_every_speed_preset_reads_neighbours_no_faster_than_today():
     for name, preset in SYNC_SPEED_PRESETS.items():
         assert "wide" in preset, f"пресет {name} без такту сусідніх вкладок"
         assert preset["wide"] >= preset["hot"], name
+
+
+# --- 07.12.26: вкладку понеділка назвали «07.12.16» (рік 16 замість 26) ---
+
+
+def test_year_typo_tab_is_named_and_shown_until_fixed(monkeypatch, weekday_clock):
+    """Бойовий випадок 07.12.26: вкладку за сьогодні назвали «07.12.16».
+    `parse_sheet_tab` 2016 рік не бере, тож CRM сьогоднішньої вкладки не
+    бачила, черга «Сьогодні» стояла порожня, а прийняті листи лягали в
+    п'ятничну «04.12.26». Журнал синку казав «немає серед датованих», але
+    його ніхто не читав. Тепер синк упізнає помилку в році, називає її в
+    журналі й тримає стан для смуги на всіх екранах, доки вкладку не
+    перейменують."""
+    from app.sheet_sync_service import tab_year_typo
+
+    configured(monkeypatch)
+    today = business_today()
+    yesterday = worksheet(today - timedelta(days=1), "301")
+    typo = worksheet(today, "302")
+    typo.title = today.strftime("%d.%m.") + f"{(today.year - 10) % 100:02d}"
+    spreadsheet = Mock()
+    spreadsheet.worksheets.return_value = [yesterday, typo]
+    monkeypatch.setattr("app.sheet_sync_service.open_spreadsheet", lambda db: spreadsheet)
+
+    with make_session() as session:
+        sync_google_sheets(session)
+        found = tab_year_typo()
+        assert found is not None
+        assert found.title == typo.title
+        assert found.expected == today.strftime("%d.%m.%y")
+        assert found.fallback == (today - timedelta(days=1)).strftime("%d.%m.%y")
+        notes = [
+            log.message or "" for log in session.scalars(select(SyncLog)).all()
+            if "немає серед датованих" in (log.message or "")
+        ]
+        assert len(notes) == 1 and "помилкою в році" in notes[0]
+
+        # Перейменували — смуга зникає на наступному ж проході.
+        typo.title = today.strftime("%d.%m.%y")
+        sync_google_sheets(session)
+        assert tab_year_typo() is None
+
+
+def test_year_typo_needs_the_same_day_and_month():
+    """Стара вкладка іншого дня — не помилка в році; рік НЕ перевіряється
+    (саме він і помилковий), а день і місяць мусять збігтись точно."""
+    from app.sheet_sync_service import _year_typo_titles
+
+    today = date(2026, 12, 7)
+    titles = ["04.12.26", "07.12.16", " 07.12.25", "07.11.16", "17.12.16", "Легенда", "07.12.26x"]
+    assert _year_typo_titles(today, titles) == ["07.12.16", "07.12.25"]
+
+
+def test_no_year_typo_without_a_misnamed_tab(monkeypatch, weekday_clock):
+    """Вкладки на сьогодні просто ще немає (лабораторія відстає) — це не
+    помилка в назві, смуги немає."""
+    from app.sheet_sync_service import tab_year_typo
+
+    configured(monkeypatch)
+    today = business_today()
+    spreadsheet = Mock()
+    spreadsheet.worksheets.return_value = [worksheet(today - timedelta(days=1), "303")]
+    monkeypatch.setattr("app.sheet_sync_service.open_spreadsheet", lambda db: spreadsheet)
+
+    with make_session() as session:
+        sync_google_sheets(session)
+    assert tab_year_typo() is None
+
+
+def test_year_typo_banner_renders_the_fix():
+    """Смуга називає помилкову назву, правильну й вкладку, куди тим часом
+    лягають листи; без помилки — порожньо."""
+    from app.routers.deps import templates
+    from app.sheet_sync_service import TabYearTypo
+
+    template = templates.env.get_template("_tab_year_typo.html")
+    html = template.render(typo=TabYearTypo("07.12.16", "07.12.26", "04.12.26"))
+    assert "«<span class=\"mono\">07.12.16</span>»" in html
+    assert "07.12.26" in html and "04.12.26" in html
+    assert template.render(typo=None).strip() == "" or "fpower" not in template.render(typo=None)

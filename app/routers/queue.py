@@ -56,6 +56,7 @@ from app.sheet_sync_service import (
     start_background_import,
     summary_message,
     sync_google_sheets,
+    tab_year_typo,
 )
 from app.statuses import STATUSES
 from app.sync_control import SYNC_SPEED_PRESETS
@@ -533,6 +534,17 @@ def sheet_mass_vanish_banner(request: Request, db: Session = Depends(get_db)):
             "mass_vanish": mass_vanish_pending(),
             "header_mismatch": header_mismatch_pending(),
         },
+    )
+
+
+@router.get("/sheets/tab-typo", response_class=HTMLResponse)
+def sheet_tab_typo_banner(request: Request, db: Session = Depends(get_db)):
+    """Сьогоднішня вкладка з помилкою в році (07.12.26) — смуга на кожному
+    екрані (`base.html`, `#tabtypo-slot`). Лише стан у памʼяті синку."""
+    if get_current_user(request, db) is None:
+        return HTMLResponse("")
+    return templates.TemplateResponse(
+        request, "_tab_year_typo.html", {"typo": tab_year_typo()}
     )
 
 
