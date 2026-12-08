@@ -385,3 +385,4 @@ POST /tools/settings/machines
 POST /tools/settings/rule
 POST /tools/settings/sheet
 POST /tools/settings/access
+GET /tools/stats

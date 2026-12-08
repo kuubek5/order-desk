@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+{# Статистика «Фрез» для керівниці — табло 8010 (app/routers/furnace_board.py),
+   за тим самим секретним посиланням, що й печі: /t/<токен>/tools. Лише перегляд:
+   без меню, сесії, форм і скриптів. Вміст — той самий фрагмент, що вкладка
+   «Статистика» в CRM (`_tools_stats.html`, `public`=True), тож числа однакові. #}
+<html lang="uk" data-theme="forge">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Фрези — KuubMill</title>
+<link rel="stylesheet" href="/static/css/fonts.css">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/theme-forge.css">
+<link rel="stylesheet" href="/static/css/tools.css">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 var(--font-body)}
+</style>
+</head>
+<body>
+<main class="fr fr-public">
+    <header class="fr-head">
+        <div>
+            <h1>Фрези</h1>
+            <p>Ресурс і витрата фрез · оновлено {{ now.strftime('%d.%m.%y %H:%M') }}</p>
+        </div>
+    </header>
+    {% include "_tools_stats.html" %}
+</main>
+</body>
+</html>

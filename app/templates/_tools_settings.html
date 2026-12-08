@@ -81,6 +81,16 @@
         {% endif %}
     </div>
 
+    <div class="fr-card fr-sec fr-wide">
+        <h2>Сторінка для керівника</h2>
+        <p class="fr-hint">Статистика «Фрез» без входу в CRM, лише перегляд — на табло цеху (порт 8010) за тим самим секретним посиланням, що й печі. Відкривається лише в мережі цеху.</p>
+        {% if board_links %}
+        {% for link in board_links %}<p><code>{{ link }}</code> <button type="button" class="fr-btn" data-copy="{{ link }}">Копіювати</button></p>{% endfor %}
+        {% else %}
+        <p class="fr-hint">Табло вимкнене — увімкніть його в «Налаштування → Табло цеху», тоді тут з'явиться адреса.</p>
+        {% endif %}
+    </div>
+
     <form class="fr-card fr-sec fr-wide" hx-post="/tools/settings/access" hx-target="#fr-settings" hx-swap="outerHTML" data-kload="self">
         <h2>Хто керує налаштуваннями</h2>
         <p class="fr-hint">{% if people_on %}Налаштування «Фрез» бачать і змінюють лише відмічені. Облік і запис замін — для всіх, як і раніше.{% else %}Зараз налаштування доступні всім адмінам. Відмітьте себе (і кого треба) — тоді лише відміченим. Себе прибрати не можна; зняти всі галочки — знову всі адміни.{% endif %}</p>

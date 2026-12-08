@@ -83,6 +83,28 @@ class KindResource:
         return [(t * 100, round(self.scale * t)) for t in (0, .25, .5, .75, 1)]
 
 
+OTHER = SERIES - 1               # сірий — «інші»
+
+
+def _window_start(today: date, months: int) -> datetime:
+    y, m = today.year, today.month - (months - 1)
+    while m < 1:
+        y, m = y - 1, m + 12
+    return datetime(y, m, 1)
+
+
+def series_map(db: Session, *, today: date, months: int = MONTHS) -> dict[int, int]:
+    """Колір типу: 7 найчастіших за вікно графіка — свої, решта — сірий «інші».
+    Одна мапа для блоків ресурсу й графіка витрати, щоб колір означав одне."""
+    counts: dict[int, int] = defaultdict(int)
+    for kind_id in db.scalars(select(ToolChange.kind_id).where(
+            ToolChange.deleted_at.is_(None), ToolChange.pending.is_(False), ToolChange.kind_id.is_not(None),
+            ToolChange.changed_at >= _window_start(today, months))):
+        counts[kind_id] += 1
+    ranked = sorted(counts, key=lambda k: (-counts[k], k))
+    return {kind_id: i for i, kind_id in enumerate(ranked[:OTHER])}
+
+
 def _machine_name(row: ToolChange) -> str:
     return row.machine.name if row.machine else (row.machine_label or "").strip()
 
@@ -97,7 +119,8 @@ def resource(db: Session, *, period: str = "all", units: str = "min",
     if days:
         query = query.where(ToolChange.changed_at >= datetime.combine(today - timedelta(days=days), datetime.min.time()))
     kinds = list(db.scalars(select(ToolKind).order_by(ToolKind.sort_order, ToolKind.id)))
-    series = {k.id: i % SERIES for i, k in enumerate(kinds)}
+    colors = series_map(db, today=today)
+    series = {k.id: colors.get(k.id, OTHER) for k in kinds}
     rows: dict[int, list[ToolChange]] = defaultdict(list)
     for row in db.scalars(query):
         if row.hours and 0 < row.hours < 5000:
@@ -140,7 +163,7 @@ class Month:
     key: str
     label: str
     total: int
-    parts: list[tuple[int, str, int, float]]   # (серія, тип, кількість, висота %)
+    parts: list[tuple[int, str, int, float]]   # (колір, тип чи «інші», кількість, висота %)
 
 
 def monthly(db: Session, *, months: int = MONTHS, today: Optional[date] = None) -> tuple[list[Month], list[tuple[int, str]]]:
@@ -153,28 +176,31 @@ def monthly(db: Session, *, months: int = MONTHS, today: Optional[date] = None) 
         y, m = (y, m - 1) if m > 1 else (y - 1, 12)
     keys.reverse()
     start = datetime(int(keys[0][:4]), int(keys[0][5:]), 1)
-    kinds = list(db.scalars(select(ToolKind).order_by(ToolKind.sort_order, ToolKind.id)))
-    series = {k.id: (i % SERIES, k.name) for i, k in enumerate(kinds)}
+    colors = series_map(db, today=today, months=months)
+    names = {k.id: k.name for k in db.scalars(select(ToolKind))}
+    # Серія → (колір, підпис); усі «інші» складаються в один сірий шматок.
+    series = {kid: (colors.get(kid, OTHER), names.get(kid, "?") if kid in colors else "інші") for kid in names}
     counts: dict[str, dict[int, int]] = {k: defaultdict(int) for k in keys}
     for row in db.scalars(select(ToolChange).where(
             ToolChange.deleted_at.is_(None), ToolChange.pending.is_(False),
             ToolChange.kind_id.is_not(None), ToolChange.changed_at >= start)):
         key = f"{row.changed_at:%Y-%m}"
         if key in counts:
-            counts[key][row.kind_id] += 1
+            counts[key][series[row.kind_id][0]] += 1
+    label_of = {color: label for color, label in series.values()}
     top = max([sum(c.values()) for c in counts.values()] + [1])
-    used: dict[int, int] = defaultdict(int)
+    used: set[int] = set()
     out = []
     for key in keys:
         c = counts[key]
         parts = []
-        for kind_id, n in sorted(c.items(), key=lambda x: series[x[0]][0]):
-            used[kind_id] += n
-            parts.append((series[kind_id][0], series[kind_id][1], n, round(n / top * 100, 2)))
+        for color, n in sorted(c.items()):
+            used.add(color)
+            parts.append((color, label_of[color], n, round(n / top * 100, 2)))
         month = int(key[5:])
         label = _MONTH_NAMES[month - 1] + (f" {key[2:4]}" if month == 1 or key == keys[0] else "")
         out.append(Month(key, label, sum(c.values()), parts))
-    legend = [series[k] for k in sorted(used, key=lambda k: series[k][0])]
+    legend = [(color, label_of[color]) for color in sorted(used)]
     return out, legend
 
 

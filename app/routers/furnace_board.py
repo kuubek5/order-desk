@@ -4,8 +4,9 @@
 тут фізично немає інших маршрутів, ні сесій, ні форм — лише дві сторінки за
 посиланням із секретом і кілька файлів оформлення. Будь-яка інша адреса — 404.
 
-Сторінок дві, бо аудиторії різні: `/t/<token>` — печі для логістів,
-`/t/<token>/shop` — верстати, принтер і печі на телевізор цеху. Друга не
+Сторінок три, бо аудиторії різні: `/t/<token>` — печі для логістів,
+`/t/<token>/shop` — верстати, принтер і печі на телевізор цеху,
+`/t/<token>/tools` — статистика замін фрез для керівниці (лише перегляд). Друга не
 замінює першу: логісти відкривають свою адресу й нічого нового не вчать.
 """
 
@@ -23,7 +24,8 @@ from app.runtime import resource_path
 from app.services import furnace_board, shop_board
 
 # Лише ці файли оформлення віддає табло — не вся тека /static.
-_CSS = {"fonts.css", "tokens.css", "theme-forge.css"}
+# tools.css — сторінка «Фрези» для керівниці (`/t/<token>/tools`, 08.12.26).
+_CSS = {"fonts.css", "tokens.css", "theme-forge.css", "tools.css"}
 _IMAGES = {
     "furnace-crowns.jpg", "furnace-bg-open.jpg", "furnace-bg-closed.jpg",
     # Дефолти моделей — коли свого фото верстата ще не завантажили.
@@ -124,6 +126,24 @@ def create_board_app() -> FastAPI:
         return _no_store(templates.TemplateResponse(request, "_shop_board_cards.html", {
             "view": view, "token": token, "build": _shop_build(),
         }))
+
+    @app.get("/t/{token}/tools", response_class=HTMLResponse)
+    def tools_page(request: Request, token: str, period: str = "all", units: str = "min"):
+        """Статистика «Фрез» для керівниці (власник 08.12.26): той самий вигляд,
+        що вкладка «Статистика» в CRM, без входу й без дій."""
+        from datetime import datetime
+
+        from app.services import tool_stats
+
+        with _db() as db:
+            if not _allowed(db, token):
+                return _not_found()
+            ctx = tool_stats.view(db, period=period, units=units)
+            # Шаблон рендериться в межах сесії: блоки тримають ORM-обʼєкти.
+            response = templates.TemplateResponse(request, "tools_board.html", {
+                **ctx, "public": True, "now": datetime.now(),
+            })
+        return _no_store(response)
 
     @app.get("/t/{token}/portrait/{machine_id}.jpg")
     def shop_portrait(token: str, machine_id: int):

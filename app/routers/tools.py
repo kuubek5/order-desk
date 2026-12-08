@@ -31,7 +31,7 @@ from starlette.requests import Request
 from app.models import ToolKind, User
 from app.routers.deps import get_current_user, get_db, login_redirect, templates
 from app.routers.section_gate import admin_banner, blocked_response
-from app.services import tool_changes, tool_import, tool_sheet, tool_watch
+from app.services import tool_changes, tool_import, tool_sheet, tool_stats, tool_watch
 from app.services.machines import list_machines
 
 router = APIRouter()
@@ -87,6 +87,8 @@ def _settings_context(db: Session) -> dict:
         "sheet_id": tool_import.sheet_id(db),
         "people": list(db.scalars(select(User).where(User.is_active.is_(True)).order_by(User.full_name, User.username))),
         "people_on": set(tool_changes.settings_people(db)),
+        "board_on": _board_on(db),
+        "board_links": [link + "/tools" for link in _board_links(db)],
         "sheet_write_since": tool_sheet.enabled_since(db),
         "sheet_report": tool_sheet.last_report(db),
         "sheet_waiting": len(tool_sheet.waiting(db)),
@@ -116,6 +118,18 @@ def _require_settings(request: Request, db: Session):
     return user
 
 
+def _board_on(db: Session) -> bool:
+    from app.services import furnace_board
+
+    return furnace_board.board_enabled(db)
+
+
+def _board_links(db: Session) -> list[str]:
+    from app.services import furnace_board
+
+    return furnace_board.board_links(db) if furnace_board.board_enabled(db) else []
+
+
 def _kick_sheet(db: Session) -> None:
     """Дописати в таблицю «Фрезы» у фоні, якщо адмін це ввімкнув."""
     if tool_sheet.enabled_since(db) is not None:
@@ -131,12 +145,12 @@ def _error(message: str) -> Response:
 
 @router.get("/tools", response_class=HTMLResponse)
 def get_tools(request: Request, tab: str = "ledger", period: str = "365", machine: str = "",
-              db: Session = Depends(get_db)):
+              units: str = "min", db: Session = Depends(get_db)):
     user, stop = _gate(request, db)
     if stop is not None:
         return stop
     is_admin = tool_changes.can_configure(db, user)
-    tab = "settings" if tab == "settings" and is_admin else "ledger"
+    tab = tab if (tab == "settings" and is_admin) or tab == "stats" else "ledger"
     ctx = {
         "user": user,
         "tab": tab,
@@ -148,6 +162,9 @@ def get_tools(request: Request, tab: str = "ledger", period: str = "365", machin
     }
     if tab == "settings":
         ctx.update(_settings_context(db))
+    if tab == "stats":
+        ctx.update(tool_stats.view(db, period=period if period in tool_stats.PERIODS else "all", units=units))
+        ctx["public"] = False
     return templates.TemplateResponse(request, "tools.html", ctx)
 
 
@@ -157,6 +174,16 @@ def get_tools_ledger(request: Request, period: str = "365", machine: str = "", d
     if stop is not None:
         return stop
     return _ledger(request, db, user, period, machine)
+
+
+@router.get("/tools/stats", response_class=HTMLResponse)
+def get_tools_stats(request: Request, period: str = "all", units: str = "min", db: Session = Depends(get_db)):
+    """Статистика (варіант A) — фрагмент #fr-stats для перемикачів періоду й одиниць."""
+    user, stop = _gate(request, db)
+    if stop is not None:
+        return stop
+    ctx = {"user": user, "public": False, **tool_stats.view(db, period=period, units=units)}
+    return templates.TemplateResponse(request, "_tools_stats.html", ctx)
 
 
 @router.get("/tools/kind/{kind_id}", response_class=HTMLResponse)

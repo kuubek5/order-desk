@@ -20,12 +20,15 @@
         <h1>Фрези</h1>
         <nav class="fr-tabs" aria-label="Розділи">
             <a href="/tools"{% if tab == 'ledger' %} class="is-on" aria-current="page"{% endif %}>Облік</a>
+            <a href="/tools?tab=stats&amp;period=all"{% if tab == 'stats' %} class="is-on" aria-current="page"{% endif %}>Статистика</a>
             {% if is_admin %}<a href="/tools?tab=settings"{% if tab == 'settings' %} class="is-on" aria-current="page"{% endif %}>Налаштування</a>{% endif %}
         </nav>
     </header>
 
     {% if tab == 'settings' %}
         {% include "_tools_settings.html" %}
+    {% elif tab == 'stats' %}
+        {% include "_tools_stats.html" %}
     {% else %}
     <div class="fr-lay">
         {% include "_tools_ledger.html" %}
