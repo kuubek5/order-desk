@@ -148,6 +148,7 @@ def test_upgrade_from_0003_to_head_is_purely_additive(tmp_path, monkeypatch):
             "storage_targets", "equipment_files", "file_replicas", "equipment_file_events",
             # Автокопія тек верстата агентом (0112, Ф4).
             "equipment_agent_copies", "equipment_manuals",
+            "machine_tool_slots", "machine_tool_events",
         }
         assert tables_before - tables_after == set()
     finally:

@@ -2449,3 +2449,53 @@ class EquipmentAgentCopy(Base):
     last_cert_digest: Mapped[str] = mapped_column(String(64), default="", server_default="")
     updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
     updated_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+
+class MachineToolSlot(Base):
+    """Гніздо фрези на новому CORiTEC — останній знімок із бази SmartControl
+    (`tool_watch`, TOOL_CHANGE_PLAN.md, етап 0, 08.12.26).
+
+    Історії замін SmartControl не веде: лише поточний стан гнізд. Тому заміну
+    фрези ловимо самі — порівнянням знімків; цей рядок і є «що бачили
+    минулого разу». Значення як у SmartControl, без перерахунку: одиниці
+    `service_life`/`remaining` ще не звірені з екраном Tools."""
+
+    __tablename__ = "machine_tool_slots"
+    __table_args__ = (UniqueConstraint("machine_id", "place", name="uq_machine_tool_slot"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id"), index=True)
+    place: Mapped[int] = mapped_column(Integer)
+    # Рядок `ToolPlaceTools.Id`; None — гніздо порожнє.
+    sc_row_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    tool_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # T-номери з `LogicalTools` для цього типу фрези («T13» чи «T13/T14»).
+    tool_names: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    condition: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    service_life: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    remaining: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    length_um: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
+
+
+class MachineToolEvent(Base):
+    """Зміна в гнізді фрези між двома знімками (`tool_watch`, етап 0).
+
+    Пишеться лише те, що може бути заміною, а не кожне падіння залишку
+    (знос): залишок угору, інший рядок чи тип фрези в гнізді, гніздо
+    спорожніло/заповнилось, довжина змінилась на ≥ 0,1 мм. `kind` —
+    `baseline` (перший знімок, точка відліку) або перелік ознак через кому.
+    `before_json`/`after_json` — гніздо цілком, щоб правило заміни можна було
+    написати ПІСЛЯ першого справжнього скидання лічильника."""
+
+    __tablename__ = "machine_tool_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id"), index=True)
+    place: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(80))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=False), index=True)
+    # Коли гніздо бачили востаннє ДО цієї зміни: заміна сталась між ними.
+    prev_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
+    before_json: Mapped[str] = mapped_column(Text, default="", server_default="")
+    after_json: Mapped[str] = mapped_column(Text, default="", server_default="")

@@ -1221,6 +1221,26 @@ def _equipment_agent_copy_worker(stop_event: Event) -> None:
             return
 
 
+TOOL_WATCH_INITIAL_DELAY_SECONDS = 90.0
+
+
+def _tool_watch_worker(stop_event: Event) -> None:
+    """Спостерігач за фрезами нових CORiTEC (`tool_watch`, TOOL_CHANGE_PLAN.md,
+    етап 0): раз на 5 хв знімок гнізд із бази SmartControl через агента (лише
+    читання) і запис змін, що можуть бути заміною фрези."""
+    from app.services import tool_watch
+
+    if stop_event.wait(TOOL_WATCH_INITIAL_DELAY_SECONDS):
+        return
+    while not stop_event.is_set():
+        try:
+            tool_watch.run_once(SessionLocal)
+        except Exception:  # noqa: BLE001 — спостерігач за фрезами не валить застосунок
+            logger.exception("Фрези: прохід спостерігача не вдався")
+        if stop_event.wait(tool_watch.INTERVAL_SECONDS):
+            return
+
+
 MAIL_LINKS_INITIAL_DELAY_SECONDS = 45.0
 MAIL_LINKS_INTERVAL_SECONDS = 60.0
 
@@ -1677,6 +1697,7 @@ async def lifespan(_: FastAPI):
         _BackgroundWorker("kuubmill-equipment-runtime", _equipment_runtime_worker),
         _BackgroundWorker("kuubmill-equipment-files", _equipment_files_worker),
         _BackgroundWorker("kuubmill-equipment-agent-copy", _equipment_agent_copy_worker),
+        _BackgroundWorker("kuubmill-tool-watch", _tool_watch_worker),
     ]
     for w in workers:
         w.start()

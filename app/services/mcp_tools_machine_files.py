@@ -83,6 +83,50 @@ def tool_machine_sql(db: Session, args: dict) -> dict[str, Any]:
         raise ToolError(f"{target.name}: {exc}") from None
 
 
+def tool_tool_events(db: Session, args: dict) -> dict[str, Any]:
+    """Спостерігач за фрезами (`tool_watch`): поточні гнізда й зміни, що можуть
+    бути заміною фрези. Мережі не чіпає — лише те, що вже записано."""
+    import json
+    from datetime import datetime, timedelta
+
+    from sqlalchemy import select
+
+    from app.models import MachineToolEvent, MachineToolSlot
+    from app.services.machines import list_machines
+
+    machines = list_machines(db)
+    wanted = str(args.get("machine") or "").strip().lower()
+    chosen = [m for m in machines if not wanted or wanted in m.name.lower()]
+    days = _int_arg(args, "days", default=7, low=1, high=90)
+    since = datetime.now() - timedelta(days=days)
+    out = []
+    for machine in chosen:
+        slots = db.scalars(select(MachineToolSlot).where(MachineToolSlot.machine_id == machine.id)
+                           .order_by(MachineToolSlot.place)).all()
+        events = db.scalars(select(MachineToolEvent).where(
+            MachineToolEvent.machine_id == machine.id, MachineToolEvent.at >= since)
+            .order_by(MachineToolEvent.at.desc()).limit(200)).all()
+        if not slots and not events:
+            continue
+        out.append({
+            "верстат": machine.name,
+            "гнізда": [{"гніздо": s.place, "T": s.tool_names, "tool_id": s.tool_id, "рядок": s.sc_row_id,
+                        "ресурс": s.service_life, "залишок": s.remaining, "довжина_мкм": s.length_um,
+                        "стан": s.condition, "бачили": s.seen_at.isoformat(sep=" ", timespec="seconds")}
+                       for s in slots],
+            "зміни": [{"коли": e.at.isoformat(sep=" ", timespec="seconds"),
+                       "між": e.prev_seen_at.isoformat(sep=" ", timespec="seconds") if e.prev_seen_at else None,
+                       "гніздо": e.place, "ознаки": e.kind,
+                       "було": json.loads(e.before_json) if e.before_json else None,
+                       "стало": json.loads(e.after_json) if e.after_json else None}
+                      for e in events],
+        })
+    return {"днів": days, "верстати": out,
+            "примітка": "baseline — перший знімок (точка відліку), не заміна. Знос (залишок униз) "
+                        "подією не пишеться. Правила «це заміна» ще немає — його складаємо після "
+                        "першого справжнього скидання лічильника."}
+
+
 MACHINE_FILE_TOOLS: tuple[Tool, ...] = (
     Tool(
         name="kmill_machine_files",
@@ -162,5 +206,26 @@ MACHINE_FILE_TOOLS: tuple[Tool, ...] = (
             "additionalProperties": False,
         },
         run=tool_machine_sql,
+    ),
+    Tool(
+        name="kmill_tool_events",
+        description=(
+            "Спостерігач за фрезами нових CORiTEC: останній знімок гнізд із бази "
+            "SmartControl (T-номер, ресурс, залишок, довжина) і ЗМІНИ, що можуть бути "
+            "заміною фрези — залишок угору, інший рядок чи тип фрези, гніздо "
+            "спорожніло/заповнилось, довжина ±0,1 мм. Знімок раз на 5 хв (верстати — "
+            "налаштування tool_watch_machines, типово 250i-Sec). Лише читання вже "
+            "записаного. machine — підрядок назви, days — за скільки днів (типово 7)."
+        ),
+        schema={
+            "type": "object",
+            "properties": {
+                "machine": {"type": "string", "description": "Підрядок назви верстата (sec)."},
+                "days": {"type": "integer", "minimum": 1, "maximum": 90,
+                         "description": "За скільки днів зміни (типово 7)."},
+            },
+            "additionalProperties": False,
+        },
+        run=tool_tool_events,
     ),
 )
