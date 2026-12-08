@@ -123,6 +123,42 @@ def match_kind(kinds: Iterable[ToolKind], names: str, *, ini: bool) -> Optional[
     return found[0] if len(found) == 1 else None
 
 
+def kind_for_event(event: MachineToolEvent, kinds: list[ToolKind]) -> Optional[ToolKind]:
+    """Тип фрези події верстата.
+
+    SmartControl — за T-номером. RemiCORE — за описом у ToolProperties.INI, а
+    коли опису нема чи він не впізнаний — за номером гнізда з колонки
+    T-номерів (власник 08.12.26: «T13 це завжди 6*2,5 zr, T14 — 6*1 zr»;
+    на 350i_Titan поле опису порожнє в усіх гніздах)."""
+    before = json.loads(event.before_json or "{}")
+    after = json.loads(event.after_json or "{}")
+    ini = before.get("run_hours") is not None or after.get("run_hours") is not None
+    names = str(before.get("tool_names") or after.get("tool_names") or "")
+    kind = match_kind(kinds, names, ini=ini)
+    if kind is None and ini and event.place is not None:
+        kind = match_kind(kinds, f"T{event.place}", ini=False)
+    return kind
+
+
+def rematch_unknown(db: Session) -> int:
+    """Заміни з верстата без типу — спробувати ще раз за поточним довідником
+    (після того, як адмін дописав T-номер чи опис). Повертає, скільки впізнано."""
+    kinds = list(db.scalars(select(ToolKind).where(ToolKind.active.is_(True))))
+    rows = db.scalars(select(ToolChange).where(
+        ToolChange.source == "machine", ToolChange.kind_id.is_(None),
+        ToolChange.deleted_at.is_(None), ToolChange.event_id.is_not(None)))
+    found = 0
+    for change in rows:
+        event = db.get(MachineToolEvent, change.event_id)
+        kind = kind_for_event(event, kinds) if event is not None else None
+        if kind is not None:
+            change.kind_id = kind.id
+            found += 1
+    if found:
+        db.commit()
+    return found
+
+
 def _fmt_hours(value: Optional[float]) -> str:
     """Години як у таблиці «Фрезы»: «87», «73,5» (одна цифра після коми)."""
     if value is None:
@@ -139,7 +175,7 @@ def _from_event(event: MachineToolEvent, kinds: list[ToolKind], machine: Optiona
     after = json.loads(event.after_json or "{}")
     ini = before.get("run_hours") is not None or after.get("run_hours") is not None
     names = str(before.get("tool_names") or after.get("tool_names") or "")
-    kind = match_kind(kinds, names, ini=ini)
+    kind = kind_for_event(event, kinds)
     if ini:
         hours = before.get("run_hours")
         note = f"T{event.place} · лічильник {_fmt_hours(hours)} → {_fmt_hours(after.get('run_hours'))}"
@@ -149,7 +185,7 @@ def _from_event(event: MachineToolEvent, kinds: list[ToolKind], machine: Optiona
                 f"{before.get('remaining', '—')} → {after.get('remaining', '—')}")
     return ToolChange(
         kind_id=kind.id if kind else None,
-        kind_label=names[:120],
+        kind_label=(names or f"T{event.place}")[:120],
         machine_id=event.machine_id,
         machine_label=machine.name if machine else "",
         changed_at=event.at,

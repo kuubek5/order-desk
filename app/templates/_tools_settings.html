@@ -33,14 +33,14 @@
 
     <div class="fr-card fr-sec fr-wide">
         <h2>Довідник типів фрез</h2>
-        <p class="fr-hint">Як верстат називає тип. SmartControl — T-номери через кому (<code>T13,T14</code>). RemiCORE — шматок опису фрези з INI через «;» (<code>2,5mm Zr-Al</code>). Порожньо — заміна з верстата піде в «Тип не впізнано».</p>
-        <div class="fr-khead"><span>Тип</span><span>Матеріал</span><span>SmartControl</span><span>RemiCORE (опис)</span><span>Показувати</span><span></span></div>
+        <p class="fr-hint">Як верстат називає тип. T-номери гнізд через кому (<code>T13</code>) — для всіх верстатів: SmartControl і RemiCORE, де опису фрези немає (як на Titan). Опис RemiCORE — шматок опису з INI через «;» (<code>2,5mm Zr-Al</code>), перевіряється першим. Порожньо — заміна з верстата піде в «Тип не впізнано»; збережений тип одразу підхоплює такі заміни.</p>
+        <div class="fr-khead"><span>Тип</span><span>Матеріал</span><span>T-номери</span><span>RemiCORE (опис)</span><span>Показувати</span><span></span></div>
         {% for k in all_kinds %}
         <form class="fr-krow" hx-post="/tools/settings/kind" hx-target="#fr-settings" hx-swap="outerHTML">
             <input type="hidden" name="kind_id" value="{{ k.id }}">
             <input name="name" value="{{ k.name }}" aria-label="Назва типу" required>
             <input name="material" value="{{ k.material }}" aria-label="Матеріал">
-            <input name="sc_names" value="{{ k.sc_names }}" class="fr-mono" aria-label="T-номери SmartControl">
+            <input name="sc_names" value="{{ k.sc_names }}" class="fr-mono" aria-label="T-номери гнізд">
             <input name="ini_match" value="{{ k.ini_match }}" class="fr-mono" aria-label="Опис у ToolProperties.INI">
             <select name="active" aria-label="Показувати"><option value="1"{% if k.active %} selected{% endif %}>так</option><option value="0"{% if not k.active %} selected{% endif %}>ні</option></select>
             <button type="submit" class="fr-btn">Зберегти</button>
@@ -49,7 +49,7 @@
         <form class="fr-krow fr-new" hx-post="/tools/settings/kind" hx-target="#fr-settings" hx-swap="outerHTML">
             <input name="name" placeholder="Новий тип, напр. Циркон 6*2,5" aria-label="Назва нового типу" required>
             <input name="material" placeholder="цирконій" aria-label="Матеріал">
-            <input name="sc_names" placeholder="T13" class="fr-mono" aria-label="T-номери SmartControl">
+            <input name="sc_names" placeholder="T13" class="fr-mono" aria-label="T-номери гнізд">
             <input name="ini_match" placeholder="2,5mm Zr-Al" class="fr-mono" aria-label="Опис у ToolProperties.INI">
             <input type="hidden" name="active" value="1">
             <span></span>

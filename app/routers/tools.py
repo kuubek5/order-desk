@@ -300,7 +300,11 @@ def post_tools_kind(
     kind.ini_match = ";".join(t.strip() for t in ini_match.split(";") if t.strip())[:200]
     kind.active = active != "0"
     db.commit()
-    return _settings(request, db, user, toast=(f"Збережено: {name}", "success"))
+    found = tool_changes.rematch_unknown(db)
+    if found:
+        _kick_sheet(db)
+    text = f"Збережено: {name}" + (f" · впізнано замін: {found}" if found else "")
+    return _settings(request, db, user, toast=(text, "success"))
 
 
 @router.post("/tools/settings/import", response_class=HTMLResponse)

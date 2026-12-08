@@ -460,3 +460,36 @@ def test_row_already_owned_in_crm_is_reported_not_overwritten(db_session):
     report = tool_sheet.push(db_session, open_sheet=lambda db: _FakeSheet(ws))
     assert report["записано"] == 0 and "рядки зсунуто" in report["помилки"][0]
     assert ws.writes == [] and len(tool_sheet.waiting(db_session)) == 1
+
+
+def test_remicore_without_description_matches_by_slot_number(db_session):
+    """350i_Titan: опис у ToolProperties.INI порожній — тип за номером гнізда
+    (власник 08.12.26: T13 завжди 6*2,5 zr, T14 — 6*1 zr)."""
+    _machine(db_session, "350i_Titan", 5)
+    text = INI.replace("ToolDescription=2,5mm Zr-Al RADIUS imes-icore", "ToolDescription=")
+    tool_watch.observe(db_session, 5, tool_watch.parse_ini(text), T0)
+    events = tool_watch.observe(db_session, 5, tool_watch.parse_ini(_reset(text, "013", "00:00:00")), T1)
+    made = tool_changes.record_events(db_session, 5, events)
+    assert made[0].kind_id is None and made[0].kind_label == "T13"
+    # Адмін дописав T13 у довідник — записана заміна підхоплюється, нова теж.
+    kind = ToolKind(name="Циркон 6*2,5", sc_names="T13")
+    db_session.add(kind)
+    db_session.commit()
+    assert tool_changes.rematch_unknown(db_session) == 1
+    db_session.refresh(made[0])
+    assert made[0].kind_id == kind.id
+    events = tool_watch.observe(db_session, 5, tool_watch.parse_ini(_reset(text, "013", "05:00:00")), datetime(2026, 12, 8, 11))
+    events = tool_watch.observe(db_session, 5, tool_watch.parse_ini(_reset(text, "013", "00:01:00")), datetime(2026, 12, 8, 12))
+    again = tool_changes.record_events(db_session, 5, events)
+    assert again and again[0].kind_id == kind.id and again[0].hours == pytest.approx(5.0)
+
+
+def test_description_still_wins_over_slot_number(db_session):
+    _machine(db_session)
+    by_desc = ToolKind(name="Циркон 6*2,5", ini_match="2,5mm Zr-Al")
+    by_slot = ToolKind(name="Інша", sc_names="T13")
+    db_session.add_all([by_desc, by_slot])
+    db_session.commit()
+    tool_watch.observe(db_session, 7, tool_watch.parse_ini(INI), T0)
+    events = tool_watch.observe(db_session, 7, tool_watch.parse_ini(_reset(INI, "013", "00:02:10")), T1)
+    assert tool_changes.record_events(db_session, 7, events)[0].kind_id == by_desc.id
