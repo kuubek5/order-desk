@@ -365,13 +365,24 @@ def zip_peek(target: Any, path: str, entry: int, *, start: int = 0, limit: int =
 #
 # Агент (`agent/sqlprobe.go`, 04.12.26) читає базу `SmartControl` входом Windows
 # — так само, як сам сервер SmartControl (`appsettings.json`: Integrated
-# Security). SQL зашитий в агенті: звідси йдуть лише режим, таблиця й кількість
-# рядків; рядки — лише з таблиць про фрези, колонки з іменами людей і секретами
-# агент вирізає сам. Тут ще й затираємо не-латиницю (як у файлах).
+# Security). SQL зашитий в агенті: звідси йдуть лише режим, таблиця, кількість
+# рядків і зсув; рядки — з явного переліку «таблиця → колонки» агента (з
+# 08.12.26: історія програм, матеріал/колір, лічильники, ТО, датчики; імена
+# пацієнтів і контакти — ні). Тут ще й затираємо не-латиницю (як у файлах) і
+# вдруге прибираємо колонки про людей (`_drop_person_columns`).
 
 SQL_TIMEOUT = 25
 SQL_MODES = ("whoami", "tables", "columns", "rows")
-SQL_MAX_ROWS = 50
+SQL_MAX_ROWS = 200  # агент з 08.12.26; старий сам обріже до 50
+SQL_MAX_OFFSET = 1_000_000
+# Сторож поверх агента: колонку з іменем людини, контактом чи секретом не
+# віддаємо, навіть якщо агент (старий, з помилкою в переліку) її прислав.
+# Назва — без пробілів, `_` і `-`, малими (як `normColumn` в агенті).
+_PERSON_COLUMN = re.compile(
+    r"^((first|last|middle|given|family|full|sur|vor|nach|user|login|account|display)name|"
+    r"(created|changed|modified|updated|edited|deleted)by|operator\w*|user|userid|login)$|"
+    r"patient|customer|client|person|email|mail|phone|telefon|mobile|address|adresse|street|strasse|"
+    r"birth|geburt|password|passwort|kennwort|pwd|secret|token|hash|salt|credential")
 _SQL_REFUSALS = {
     404: "агент старий: читання бази SmartControl у ньому немає — оновити агента кнопкою «Оновити агента»",
     429: "агент уже читає базу — повторити за кілька секунд",
@@ -388,8 +399,30 @@ def _masked(value: Any) -> Any:
     return value
 
 
+def _person_column(name: Any) -> bool:
+    norm = re.sub(r"[ _\-]", "", str(name)).lower()
+    return bool(_PERSON_COLUMN.search(norm))
+
+
+def _drop_person_columns(data: dict[str, Any]) -> dict[str, Any]:
+    """Прибирає з відповіді `rows` колонки про людей (див. `_PERSON_COLUMN`)."""
+    cols = data.get("columns")
+    if not isinstance(cols, list) or not all(isinstance(c, str) for c in cols):
+        return data
+    keep = [i for i, c in enumerate(cols) if not _person_column(c)]
+    if len(keep) == len(cols):
+        return data
+    dropped = [cols[i] for i in range(len(cols)) if i not in keep]
+    rows = data.get("rows")
+    if isinstance(rows, list):
+        data["rows"] = [[r[i] for i in keep if i < len(r)] if isinstance(r, list) else r for r in rows]
+    data["columns"] = [cols[i] for i in keep]
+    data["hidden_columns"] = [*(data.get("hidden_columns") or []), *dropped]
+    return data
+
+
 def sql_probe(target: Any, mode: str = "whoami", *, table: str = "", schema: str = "",
-              limit: int = 20) -> dict[str, Any]:
+              limit: int = 20, offset: int = 0) -> dict[str, Any]:
     """Розвідка бази SmartControl через агента. Помилку самої бази (вхід Windows
     не пустив, таблиці немає) агент віддає полем `error`, а не кодом — тут вона
     стає `AgentError` з поясненням."""
@@ -402,6 +435,8 @@ def sql_probe(target: Any, mode: str = "whoami", *, table: str = "", schema: str
         params["schema"] = schema
     if mode == "rows":
         params["limit"] = str(max(1, min(int(limit), SQL_MAX_ROWS)))
+        if offset:
+            params["offset"] = str(max(0, min(int(offset), SQL_MAX_OFFSET)))
     data = _masked(_get(target, "/sqlprobe", params, SQL_TIMEOUT, refusals=_SQL_REFUSALS))
     error = data.get("error")
     if error:
@@ -411,4 +446,6 @@ def sql_probe(target: Any, mode: str = "whoami", *, table: str = "", schema: str
             hint = (" — вхід Windows не пустив користувача, під яким працює агент; читати базу без "
                     "зміни прав на верстаті нічим (окреме рішення власника)")
         raise AgentError(f"база SmartControl: {str(error)[:300]}{hint}")
+    if mode == "rows" and isinstance(data, dict):
+        data = _drop_person_columns(data)
     return data

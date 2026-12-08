@@ -21,11 +21,14 @@ package main
 // таймаут 10 с, один запит одночасно, з'єднання закривається одразу; вхід
 // відмовили — 5 хв не пробуємо знову (кожна спроба — запис у журнал SQL).
 //
-// Пацієнти: у завданнях SmartControl є FirstName/LastName пацієнта. Рядки —
-// лише з таблиць про фрези; таблиці й схеми про людей заборонені; колонки з
-// іменами, адресами, секретами вирізаються; ТЕКСТ показується лише в колонках
-// із «безпечною» назвою (назва фрези, тип, код, гніздо…), решта — «<текст N
-// симв.>»: вільний текст (коментар, примітка) міг би нести прізвище латиницею.
+// Пацієнти: у завданнях SmartControl є FirstName/LastName пацієнта. Рядки
+// (з 08.12.26) — за ЯВНИМ переліком «таблиця → колонки» (`sqlTableSpecs`):
+// історія програм, матеріал/колір/зуби, лічильники, ТО, датчики — так, імена
+// пацієнтів і контакти — ні; колонка поза переліком не читається. Таблиця поза
+// переліком — лише якщо назва про фрези й не про людей; там ТЕКСТ видно лише в
+// колонках із «безпечною» назвою, решта — «<текст N симв.>». Поверх усього
+// колонки з іменами, адресами, секретами вирізаються завжди. Шлях програми —
+// лише ім'я .iso без тек. Порядок — найновіші першими, сторінки — offset.
 
 import (
 	"context"
@@ -48,7 +51,8 @@ import (
 const (
 	sqlDatabase      = "SmartControl"
 	sqlTimeout       = 10 * time.Second
-	sqlMaxRows       = 50
+	sqlMaxRows       = 200
+	sqlMaxOffset     = 1_000_000
 	sqlDefaultRows   = 20
 	sqlMaxCell       = 200
 	sqlMaxTables     = 1000
@@ -120,9 +124,119 @@ type sqlColumn struct {
 	Type string `json:"type"`
 }
 
+// Як показувати колонку з явного переліку.
+const (
+	kindText = "text" // текст як є (назва фрези, матеріал, колір, повідомлення верстата)
+	kindISO  = "iso"  // шлях програми: лише ім'я файлу і лише .iso, інше — довжина
+	kindFile = "file" // шлях системного скрипта (.cnc): лише ім'я файлу
+	kindLen  = "len"  // вільний текст: лише довжина
+)
+
+// sqlTableSpecs — ЯВНИЙ перелік «таблиця → колонки», чиї рядки агент віддає
+// (власник 08.12.26: «розширюй максимально»). Колонка поза переліком не
+// читається взагалі, тож нова колонка в новій версії SmartControl (скажімо,
+// PatientName) лишиться прихованою сама. `:kind` — як показати текст; без
+// нього текст видно як є. Свідомо НЕМАЄ: Customer, Distributor, Manufacturer
+// (контакти), а в JobInfos — FirstName/MiddleName/LastName/DisplayName
+// (пацієнт), Machines.CustomerId, хеші файлів. Перевірка columnHidden діє й
+// поверх переліку — сторож на випадок помилки в ньому.
+var sqlTableSpecs = parseTableSpecs(map[string]string{
+	"__EFMigrationsHistory": "MigrationId ProductVersion",
+	"Assistants":            "Id MachineId Enabled Type Group Application",
+	// Velocity/Electricity columnHidden однаково сховав би («city» — адреса).
+	"AxisConfiguration": "Id MotionControlId Axis AxisName AxisNumber Type Enabled Offset RefOrder TransRatio " +
+		"Direction Acceleration Factor",
+	"AxisPosition":          "Id AxisConfigurationId CoordinatesId Position Tag",
+	"CommandScripts":        "Id MachineId Command FileName:file ChangeDate FileSize",
+	"ProcessScripts":        "Id MachineId Process FileName:file ChangeDate FileSize",
+	"SubScripts":            "Id MachineId Name FileName:file ChangeDate FileSize",
+	"HardwareManufacturer":  "Id Manufacturer Model Type",
+	"HolderMappingContents": "Id HolderMappingId Content",
+	"HolderMappings":        "Id MachineId HolderDisplayName HolderType Image Enabled InUse Default",
+	"Instruments":           "Id Type MachineId Periphery_Id",
+	"InstrumentsSpindle": "Id Instrument_Id ToolPlace_Id MinRotation MaxRotation ActualRotation MinVoltage MaxVoltage " +
+		"CleaningCurrentCount CleaningWarnInterval CleaningInterval ReplacementCurrentCount ReplacementInterval " +
+		"ReplacementWarnInterval IsAnalog",
+	"IOControls":     "Id MachineId Periphery_Id",
+	"IOMappings":     "Id IoControlId IoType BitPos ComponentType ContactState Invert SchematicDescription Tag",
+	"JobInfoFormats": "Id MachineId Type Description Extension InUse",
+	"JobInfos": "Id MachineId CreationDate HolderType Slot SlotDisplayName Material MaterialManufacturer " +
+		"MaterialDisplayName MaterialSizeDisplayName Color ColorDisplayName ObjectType ToothRange Tools",
+	"Jobs": "Id MachineId RecCreated StartedAt FinishedAt State Reason FileName:iso FileModifiedDate Order Duration " +
+		"Iterations Source LoaderPlace JobInfoId",
+	"JobsArchive": "Id MachineId RecCreated StartedAt FinishedAt State Reason FileName:iso Duration Iterations Source " +
+		"LoaderPlace JobInfoId Order",
+	"JobsHistory": "Id MachineId JobArchive_Id StartedAt FinishedAt State Reason FileName:iso UsedTools BrokenTools " +
+		"ActualTemp1 ActualTemp2 ActualTemp3 ActualTemp4 ActualTemp5 StateMessage ErrorCode Iterations Source JobInfoId",
+	"LengthMeasuringProbes": "Id MachineId CoordinatesId",
+	"LogicalTools":          "Id ToolId Name MaterialTypes ServiceLife",
+	"Machines": "Id ManufacturerId DistributorId Name Model ModelNumber SerialNumber ManufacturingDate Notes:len " +
+		"CadCamId",
+	"Maintenance": "Id Machine_Id MachineIntervalInDays MachineMaxRunTime MachineCurrentRunTime CoolantIntervalInDays " +
+		"MachineLastMaintenanceAt CoolantLastMaintenanceAt CoolantMaxRunTime CoolantCurrentRunTime",
+	"MotionControls":      "Id MachineId SoftwareLimitSwitch_Id Periphery_Id BufferSize MaxAcceleration IsHandlingMotion",
+	"MotionVelocity":      "Id NormalLinear NormalRotation FastLinear FastRotation TeachLinear TeachRotation",
+	"NodeIdMapping":       "Id NodeId TableName ColumnName StorageType",
+	"Periphery":           "Id MachineId HardwareManufacturerId Description SerialNumber Manufacturer Model InUse Type",
+	"PredefinedPositions": "Id Machine_Id Name CoordinatesId",
+	"Settings":            "Id Machine_Id ArchivingEnabled ArchivingDays ColletButtonVisible DeleteSourceFile HomeDirectory",
+	"TemperatureControls": "Id MachineId Periphery_Id",
+	"TemperatureSensors": "Id TemperatureControlId CoordinatesId Number Description StopIfOutOfRange StopIfNoSensor " +
+		"TempRef TempLowLimit TempHighLimit CoefficientMinTemp CoefficientMaxTemp",
+	"ToolChangers":    "Id MachineId ToolChangerTypeId CoordinatesId",
+	"ToolChangerType": "Id Type Rows Columns GridMargin ItemMargin",
+	"ToolPlaceLayout": "Id ToolChangerTypeId Place Column Row ColumnSpan RowSpan",
+	"ToolPlaces":      "Id ToolChangerId CoordinatesId Type State Place",
+	"ToolPlaceTools":  "Id ToolId ToolPlace_Id Condition ServiceLife ServiceLifeRemaining LengthCurrent LogicalToolIndex",
+	"Tools": "Id LengthMax LengthMin LegacyName Description LengthFree Diameter Classification Image1x Image2x Image3x " +
+		"Sku HistoricalSkus Blades Characteristic Coating CustomDisplayName MaterialHeight ToolType",
+	"UserDefinedVariables": "Id MachineId RecCreated Name DataType Value Protected",
+	"Velocities":           "Id MachineId Process ResourceKey Linear Rotation",
+	"VoltageOffset":        "Id Instrument_Id Level Offset",
+	"WorkpieceLoaders":     "Id MachineId CoordinatesId SafeDistance",
+	"WorkpiecePlaces":      "Id WorkpieceLoaderId CoordinatesId State Place",
+	"WorkpieceZeroPoint":   "Id Machine_Id CoordinatesId InUse Name",
+}, map[string]string{"__EFMigrationsHistory": "MigrationId"})
+
+// tableSpec: колонки (малими) → як показати, і ключ порядку.
+type tableSpec struct {
+	cols  map[string]string
+	order string
+}
+
+func parseTableSpecs(src map[string]string, order map[string]string) map[string]tableSpec {
+	out := map[string]tableSpec{}
+	for table, list := range src {
+		spec := tableSpec{cols: map[string]string{}, order: order[table]}
+		for _, item := range strings.Fields(list) {
+			name, kind := item, kindText
+			if i := strings.IndexByte(item, ':'); i > 0 {
+				name, kind = item[:i], item[i+1:]
+			}
+			spec.cols[strings.ToLower(name)] = kind
+		}
+		out[strings.ToLower(table)] = spec
+	}
+	return out
+}
+
+// specFor — явний перелік лише для схеми dbo (у SmartControl інших немає).
+func specFor(schema, table string) (tableSpec, bool) {
+	if !strings.EqualFold(schema, "dbo") {
+		return tableSpec{}, false
+	}
+	spec, ok := sqlTableSpecs[strings.ToLower(table)]
+	return spec, ok
+}
+
 // rowsAllowed: чи можна показати РЯДКИ таблиці (назви колонок — можна завжди).
-// Схема теж: `Patients.Tools` — таблиця не про фрези.
+// Спершу явний перелік; таблиця поза ним (інша версія SmartControl) — лише
+// якщо назва про фрези й не про людей, як до 08.12.26. Схема теж:
+// `Patients.Tools` — таблиця не про фрези.
 func rowsAllowed(schema, table string) bool {
+	if _, ok := specFor(schema, table); ok {
+		return true
+	}
 	return rowTableAllow.MatchString(table) && !peopleWords.MatchString(table) && !peopleWords.MatchString(schema)
 }
 
@@ -150,29 +264,77 @@ func quoteIdent(name string) string {
 	return "[" + strings.ReplaceAll(name, "]", "]]") + "]"
 }
 
-// rowsQuery будує SELECT TOP лише з дозволених колонок; ні значення, ні
-// назви з мережі сюди не потрапляють, крім уже звірених із базою.
-func rowsQuery(schema, table string, cols []sqlColumn, limit int) (string, []sqlColumn, []string) {
-	shown, hidden := []sqlColumn{}, []string{}
+// shownColumn — колонка, що йде у відповідь, і як показати її текст.
+type shownColumn struct {
+	sqlColumn
+	Kind string
+}
+
+// rowsQuery будує SELECT лише з дозволених колонок, найновіші першими
+// (ключ порядку — `Id`, якщо є), зі зсувом для сторінок. Ні значення, ні
+// назви з мережі сюди не потрапляють, крім уже звірених із базою; limit і
+// offset — цілі, перевірені обробником.
+func rowsQuery(schema, table string, cols []sqlColumn, limit, offset int) (string, []shownColumn, []string) {
+	spec, explicit := specFor(schema, table)
+	shown, hidden := []shownColumn{}, []string{}
 	parts := []string{}
 	for _, c := range cols {
+		kind := kindLen
+		if explicit {
+			k, listed := spec.cols[strings.ToLower(c.Name)]
+			if !listed {
+				hidden = append(hidden, c.Name)
+				continue
+			}
+			kind = k
+		} else if safeText.MatchString(normColumn(c.Name)) {
+			kind = kindText
+		}
 		if !sqlColumnName.MatchString(c.Name) || columnHidden(c.Name, c.Type) {
 			hidden = append(hidden, c.Name)
 			continue
 		}
-		shown = append(shown, c)
+		shown = append(shown, shownColumn{c, kind})
 		parts = append(parts, quoteIdent(c.Name))
 	}
 	if len(parts) == 0 {
 		return "", shown, hidden
 	}
-	q := fmt.Sprintf("SELECT TOP (%d) %s FROM %s.%s WITH (NOLOCK)", limit, strings.Join(parts, ", "),
-		quoteIdent(schema), quoteIdent(table))
+	key := ""
+	for _, want := range []string{spec.order, "Id"} {
+		for _, c := range shown {
+			if want != "" && strings.EqualFold(c.Name, want) {
+				key = c.Name
+				break
+			}
+		}
+		if key != "" {
+			break
+		}
+	}
+	if key == "" {
+		key = shown[0].Name
+	}
+	q := fmt.Sprintf("SELECT %s FROM %s.%s WITH (NOLOCK) ORDER BY %s DESC OFFSET %d ROWS FETCH NEXT %d ROWS ONLY",
+		strings.Join(parts, ", "), quoteIdent(schema), quoteIdent(table), quoteIdent(key), offset, limit)
 	return q, shown, hidden
 }
 
-// cellValue: значення клітинки для JSON з урахуванням типу колонки.
-func cellValue(v interface{}, col sqlColumn) interface{} {
+// countQuery — скільки рядків у таблиці (для сторінок), теж без блокувань.
+func countQuery(schema, table string) string {
+	return fmt.Sprintf("SELECT COUNT_BIG(*) FROM %s.%s WITH (NOLOCK)", quoteIdent(schema), quoteIdent(table))
+}
+
+// baseName — ім'я файлу без тек (і `\`, і `/`).
+func baseName(p string) string {
+	if i := strings.LastIndexAny(p, `\/`); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+// cellValue: значення клітинки для JSON з урахуванням типу й виду колонки.
+func cellValue(v interface{}, col shownColumn) interface{} {
 	typ := strings.ToLower(col.Type)
 	switch x := v.(type) {
 	case nil:
@@ -190,10 +352,20 @@ func cellValue(v interface{}, col sqlColumn) interface{} {
 		}
 		return fmt.Sprintf("<%d байт>", len(x))
 	case string:
-		if isTextType(typ) && !safeText.MatchString(normColumn(col.Name)) {
-			return fmt.Sprintf("<текст %d симв.>", utf8.RuneCountInString(x))
+		if !isTextType(typ) {
+			return clip(x)
 		}
-		return clip(x)
+		switch col.Kind {
+		case kindText:
+			return clip(x)
+		case kindFile:
+			return clip(baseName(x))
+		case kindISO:
+			if name := baseName(x); strings.HasSuffix(strings.ToLower(name), ".iso") {
+				return clip(name)
+			}
+		}
+		return fmt.Sprintf("<текст %d симв.>", utf8.RuneCountInString(x))
 	case time.Time:
 		return x.Format(time.RFC3339)
 	case bool, int64, float64, int32, int, float32:
@@ -237,6 +409,15 @@ func handleSQLProbe(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
+	offset := 0
+	if raw := q.Get("offset"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 || n > sqlMaxOffset {
+			http.Error(w, "offset — ціле від 0", http.StatusBadRequest)
+			return
+		}
+		offset = n
+	}
 	schema, table := q.Get("schema"), q.Get("table")
 	if schema == "" {
 		schema = "dbo"
@@ -254,7 +435,7 @@ func handleSQLProbe(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if mode == "rows" && !rowsAllowed(schema, table) {
-		http.Error(w, "рядки — лише з таблиць про фрези (не завдання, пацієнти, користувачі)", http.StatusForbidden)
+		http.Error(w, "рядки — лише з таблиць дозволеного переліку й таблиць про фрези (не пацієнти, контакти, користувачі)", http.StatusForbidden)
 		return
 	}
 	started := time.Now()
@@ -265,7 +446,7 @@ func handleSQLProbe(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), sqlTimeout)
 	defer cancel()
-	out, err := runSQLProbe(ctx, mode, schema, table, limit)
+	out, err := runSQLProbe(ctx, mode, schema, table, limit, offset)
 	if err != nil {
 		if isLoginRefused(err) {
 			sqlLoginFailed, sqlLoginError = started, err.Error()
@@ -318,7 +499,7 @@ func nullableBool(v sql.NullInt64) interface{} {
 	return v.Int64 == 1
 }
 
-func runSQLProbe(ctx context.Context, mode, schema, table string, limit int) (map[string]interface{}, error) {
+func runSQLProbe(ctx context.Context, mode, schema, table string, limit, offset int) (map[string]interface{}, error) {
 	db, conn, err := openConn(ctx)
 	if err != nil {
 		return nil, err
@@ -365,7 +546,7 @@ func runSQLProbe(ctx context.Context, mode, schema, table string, limit int) (ma
 		return map[string]interface{}{"schema": schema, "table": table, "columns": cols,
 			"rows_allowed": rowsAllowed(schema, table)}, nil
 	}
-	query, shown, hidden := rowsQuery(schema, table, cols, limit)
+	query, shown, hidden := rowsQuery(schema, table, cols, limit, offset)
 	names := make([]string, len(shown))
 	for i, c := range shown {
 		names[i] = c.Name
@@ -373,6 +554,10 @@ func runSQLProbe(ctx context.Context, mode, schema, table string, limit int) (ma
 	if query == "" {
 		return map[string]interface{}{"schema": schema, "table": table, "columns": names,
 			"hidden_columns": hidden, "rows": [][]interface{}{}}, nil
+	}
+	var total int64
+	if err := conn.QueryRowContext(ctx, countQuery(schema, table)).Scan(&total); err != nil {
+		return nil, err
 	}
 	rows, err := conn.QueryContext(ctx, query)
 	if err != nil {
@@ -395,8 +580,12 @@ func runSQLProbe(ctx context.Context, mode, schema, table string, limit int) (ma
 		}
 		data = append(data, line)
 	}
-	return map[string]interface{}{"schema": schema, "table": table, "columns": names,
-		"hidden_columns": hidden, "rows": data}, rows.Err()
+	out := map[string]interface{}{"schema": schema, "table": table, "columns": names,
+		"hidden_columns": hidden, "rows": data, "total": total, "offset": offset, "order": "newest_first"}
+	if next := int64(offset + len(data)); next < total && len(data) > 0 {
+		out["next_offset"] = next
+	}
+	return out, rows.Err()
 }
 
 // tableColumns — колонки таблиці; заодно доказ, що таблиця справді є в базі.

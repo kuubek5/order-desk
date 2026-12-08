@@ -75,9 +75,10 @@ def tool_machine_sql(db: Session, args: dict) -> dict[str, Any]:
     if mode in ("columns", "rows") and not table:
         raise ToolError(f"для `{mode}` потрібна `table` — назва з mode=tables")
     limit = _int_arg(args, "limit", default=20, low=1, high=machine_files.SQL_MAX_ROWS)
+    offset = _int_arg(args, "offset", default=0, low=0, high=machine_files.SQL_MAX_OFFSET)
     try:
         return {"верстат": target.name, **machine_files.sql_probe(
-            target, mode, table=table, schema=schema, limit=limit)}
+            target, mode, table=table, schema=schema, limit=limit, offset=offset)}
     except machine_files.AgentError as exc:
         raise ToolError(f"{target.name}: {exc}") from None
 
@@ -128,17 +129,22 @@ MACHINE_FILE_TOOLS: tuple[Tool, ...] = (
     Tool(
         name="kmill_machine_sql",
         description=(
-            "База SmartControl на ПК нового CORiTEC (облік фрез: напрацювання, ресурс, "
-            "довжина, поломка) через агента — ЛИШЕ читання, входом Windows, як сам "
-            "SmartControl; на верстаті нічого не змінюється. mode=whoami (типово) — під ким "
-            "увійшли й чи є право читати; tables — назви таблиць і кількість рядків "
-            "(rows_allowed — чи можна дивитись рядки); columns (table) — колонки; rows "
-            "(table, limit ≤ 50) — рядки, лише з таблиць про фрези (таблиці й схеми про людей "
-            "агент не відкриває); колонки з іменами, логінами, адресами, секретами вирізано, "
-            "текст показано лише в колонках-назвах (назва фрези, тип, код, гніздо), решта — "
-            "«<текст N симв.>». SQL зашитий в агенті, лише спільна пам'ять/канал на ПК "
-            "верстата (без TCP), читання без блокувань (NOLOCK); відмову входу агент 5 хв "
-            "не повторює. Потрібен агент з 04.12.26. Літери поза латиницею затерто."
+            "База SmartControl на ПК нового CORiTEC через агента — ЛИШЕ читання, входом "
+            "Windows, як сам SmartControl; на верстаті нічого не змінюється. mode=whoami "
+            "(типово) — під ким увійшли й чи є право читати; tables — назви таблиць і "
+            "кількість рядків (rows_allowed — чи можна дивитись рядки); columns (table) — "
+            "колонки; rows (table, limit ≤ 200, offset) — рядки, НАЙНОВІШІ першими (за Id), "
+            "`total` і `next_offset` для наступної сторінки. Відкрито явним переліком "
+            "«таблиця → колонки»: фрези й гнізда (ToolPlaceTools — ресурс, залишок, довжина; "
+            "Tools, LogicalTools), історія програм (JobsArchive, Jobs, JobsHistory — початок, "
+            "кінець, тривалість, стан, причина; FileName — лише ім'я .iso), JobInfos (матеріал, "
+            "колір, зуби, гніздо, фрези — БЕЗ імен пацієнта), Maintenance, InstrumentsSpindle, "
+            "TemperatureSensors, Settings, UserDefinedVariables, IOMappings, скрипти (дати "
+            "змін); Customer/Distributor/Manufacturer закрито. Колонки з іменами людей, "
+            "контактами, секретами не віддаються ніколи. SQL зашитий в агенті, лише спільна "
+            "пам'ять/канал на ПК верстата (без TCP), без блокувань (NOLOCK); відмову входу "
+            "агент 5 хв не повторює. Повний перелік і сторінки — агент з 08.12.26 (старий: "
+            "лише таблиці фрез і ≤ 50 рядків). Літери поза латиницею затерто."
         ),
         schema={
             "type": "object",
@@ -147,8 +153,10 @@ MACHINE_FILE_TOOLS: tuple[Tool, ...] = (
                 "mode": {"type": "string", "description": "whoami (типово), tables, columns або rows."},
                 "table": {"type": "string", "description": "Для columns і rows: назва таблиці з mode=tables."},
                 "schema": {"type": "string", "description": "Схема таблиці (типово dbo)."},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 50,
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200,
                           "description": "Для rows: скільки рядків (типово 20)."},
+                "offset": {"type": "integer", "minimum": 0, "maximum": 1000000,
+                           "description": "Для rows: скільки найновіших пропустити (next_offset з минулої сторінки)."},
             },
             "required": ["machine"],
             "additionalProperties": False,

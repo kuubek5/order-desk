@@ -296,7 +296,7 @@ def test_sql_probe_sends_only_mode_table_and_limit_and_masks_names(monkeypatch):
     calls = _agent(monkeypatch, {"/sqlprobe": lambda p: _Resp(payload={
         "mode": p["mode"], "columns": ["Slot", "Name"], "rows": [[1, "Фреза Петренко"]]})})
     out = machine_files.sql_probe(_target(), "rows", table="Tools", limit=500)
-    assert calls[0][1] == {"mode": "rows", "table": "Tools", "limit": "50"}
+    assert calls[0][1] == {"mode": "rows", "table": "Tools", "limit": "200"}
     assert calls[0][2] == {"X-Agent-Token": "t"}
     assert out["rows"] == [[1, "••••• ••••••••"]]
     machine_files.sql_probe(_target(), "tables")
@@ -354,3 +354,42 @@ def test_sql_tool_returns_the_agent_answer(monkeypatch, db_session):
     monkeypatch.setattr(machines, "target_of", lambda m: _target(name=m.name))
     out = mcp_tools_machine_files.tool_machine_sql(db_session, {"machine": "sec"})
     assert out["верстат"] == "250i-Sec" and out["database"] == "SmartControl" and out["can_select_database"] is True
+
+
+def test_sql_probe_pages_with_offset(monkeypatch):
+    calls = _agent(monkeypatch, {"/sqlprobe": lambda p: _Resp(payload={
+        "mode": "rows", "columns": ["Id"], "rows": [[5]], "total": 300, "next_offset": 200})})
+    out = machine_files.sql_probe(_target(), "rows", table="JobsArchive", limit=200, offset=200)
+    assert calls[0][1] == {"mode": "rows", "table": "JobsArchive", "limit": "200", "offset": "200"}
+    assert out["next_offset"] == 200
+    machine_files.sql_probe(_target(), "rows", table="JobsArchive")
+    assert "offset" not in calls[1][1]  # нульовий зсув не шлемо: старий агент його не знає
+
+
+def test_sql_probe_never_returns_person_columns_even_if_agent_sends_them(monkeypatch):
+    """Сторож приватності поверх агента: імена пацієнта (JobInfos) і контакти
+    не доходять до MCP, навіть якщо агент (старий чи з помилкою) їх прислав."""
+    _agent(monkeypatch, {"/sqlprobe": _Resp(payload={
+        "mode": "rows", "table": "JobInfos",
+        "columns": ["Id", "Material", "FirstName", "Last_Name", "Middle Name", "DisplayName", "PatientId",
+                    "CustomerId", "Email", "HolderDisplayName", "MaterialDisplayName", "Color"],
+        "hidden_columns": ["Hash"],
+        "rows": [[1, "zr", "Ivan", "Petrenko", "P", "Petrenko crown", 7, 3, "a@b.c", "holder", "Zr HT", "A2"]]})})
+    out = machine_files.sql_probe(_target(), "rows", table="JobInfos")
+    assert out["columns"] == ["Id", "Material", "HolderDisplayName", "MaterialDisplayName", "Color"]
+    assert out["rows"] == [[1, "zr", "holder", "Zr HT", "A2"]]
+    assert set(out["hidden_columns"]) >= {"Hash", "FirstName", "Last_Name", "Middle Name", "DisplayName",
+                                          "PatientId", "CustomerId", "Email"}
+    assert "Petrenko" not in repr(out) and "Ivan" not in repr(out)
+
+
+def test_sql_tool_passes_offset_and_allows_200(monkeypatch, db_session):
+    from app.services import machines
+
+    calls = _agent(monkeypatch, {"/sqlprobe": lambda p: _Resp(payload={"mode": "rows", "columns": [], "rows": []})})
+    sec = SimpleNamespace(name="250i-Sec", enabled=True)
+    monkeypatch.setattr(machines, "list_machines", lambda db: [sec])
+    monkeypatch.setattr(machines, "target_of", lambda m: _target(name=m.name))
+    mcp_tools_machine_files.tool_machine_sql(
+        db_session, {"machine": "sec", "mode": "rows", "table": "Tools", "limit": 200, "offset": 50})
+    assert calls[0][1] == {"mode": "rows", "table": "Tools", "limit": "200", "offset": "50"}
