@@ -377,7 +377,7 @@ async def post_tools_access(request: Request, db: Session = Depends(get_db)):
     """Хто бачить і змінює налаштування «Фрез». Порожній список — усі адміни."""
     user = _require_settings(request, db)
     form = await request.form()
-    ids = [int(v) for v in form.getlist("on") if str(v).isdigit()]
+    ids = [int(str(v)) for v in form.getlist("on") if str(v).isdigit()]
     try:
         chosen = tool_changes.set_settings_people(db, ids, user)
     except ValueError as exc:

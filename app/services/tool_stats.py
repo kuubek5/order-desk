@@ -100,7 +100,8 @@ def series_map(db: Session, *, today: date, months: int = MONTHS) -> dict[int, i
     for kind_id in db.scalars(select(ToolChange.kind_id).where(
             ToolChange.deleted_at.is_(None), ToolChange.pending.is_(False), ToolChange.kind_id.is_not(None),
             ToolChange.changed_at >= _window_start(today, months))):
-        counts[kind_id] += 1
+        if kind_id is not None:
+            counts[kind_id] += 1
     ranked = sorted(counts, key=lambda k: (-counts[k], k))
     return {kind_id: i for i, kind_id in enumerate(ranked[:OTHER])}
 
@@ -123,7 +124,7 @@ def resource(db: Session, *, period: str = "all", units: str = "min",
     series = {k.id: colors.get(k.id, OTHER) for k in kinds}
     rows: dict[int, list[ToolChange]] = defaultdict(list)
     for row in db.scalars(query):
-        if row.hours and 0 < row.hours < 5000:
+        if row.kind_id is not None and row.hours and 0 < row.hours < 5000:
             rows[row.kind_id].append(row)
     out: list[KindResource] = []
     for kind in kinds:
@@ -185,7 +186,7 @@ def monthly(db: Session, *, months: int = MONTHS, today: Optional[date] = None) 
             ToolChange.deleted_at.is_(None), ToolChange.pending.is_(False),
             ToolChange.kind_id.is_not(None), ToolChange.changed_at >= start)):
         key = f"{row.changed_at:%Y-%m}"
-        if key in counts:
+        if key in counts and row.kind_id in series:
             counts[key][series[row.kind_id][0]] += 1
     label_of = {color: label for color, label in series.values()}
     top = max([sum(c.values()) for c in counts.values()] + [1])
