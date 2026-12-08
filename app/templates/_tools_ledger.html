@@ -43,7 +43,7 @@
     {% if unknown %}
     <div class="fr-card fr-unknown">
         <h2>Тип не впізнано <span class="fr-n">{{ unknown|length }}</span></h2>
-        <p class="fr-hint">Заміни з верстата, для яких у довіднику типів немає T-номера чи опису. Оберіть тип тут або допишіть його в довідник у «Налаштуваннях».</p>
+        <p class="fr-hint">Заміни з верстата з гнізда поза картою цеху (T11–T15, T17, T33), для якого в довіднику типів немає T-номера чи опису. Оберіть тип тут або допишіть його в довідник у «Налаштуваннях».</p>
         {% for r in unknown[:8] %}
         <form class="fr-prow" hx-post="/tools/change/{{ r.id }}/confirm" hx-target="#fr-ledger" hx-swap="outerHTML" hx-include="#fr-state">
             <span class="fr-mono fr-dim">{{ r.changed_at.strftime('%d.%m.%y %H:%M') }}</span>

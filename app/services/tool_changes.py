@@ -175,43 +175,81 @@ def match_kind(kinds: Iterable[ToolKind], names: str, *, ini: bool) -> Optional[
     return found[0] if len(found) == 1 else None
 
 
-# Власник 08.12.26: «T13 — це завжди 6*2,5 zr, T14 — 6*1 zr». Вшито, щоб заміна
-# впізнавалась без жодного налаштування; довідник (колонка «T-номери») лише
-# додає інші гнізда чи перекриває ці.
-BUILTIN_SLOT_KINDS = {"T13": "циркон 6*2,5", "T14": "циркон 6*1"}
+# Карта гнізд цеху — правило власника (08.12.26), ГОЛОВНЕ джерело типу, без
+# довідника: номер гнізда → розмір фрези, хвостовик → з назви верстата.
+#   цирконій: T13 — 2,5; T14 — 1,0; T15 — 0,6; T33 — 0,3; T17 — 1,5 торцева;
+#   ПММА: T11 — 2,5; T12 — 1,0.
+#   Хвостовик 6 мм: 250 нової серії (250i — Sec, Tolik) і 350 старої серії;
+#   3 мм: 250 старої серії (250-New, 250-pmma) і 150 серія.
+# ПММА іде в той самий блок за геометрією: так таблиця «Фрезы» велася й до CRM
+# («250dry pmma» стоїть у «Циркон 3*2,5» і «Циркон 3*1»). Кілька назв — порядок
+# переваги (у таблиці є й «6x0.3», і «Циркон 6*0,3»). Довідник типів (колонка
+# «T-номери», опис INI) — лише для гнізд, яких тут немає.
+SLOT_KINDS: dict[str, tuple[str, ...]] = {
+    "T13": ("циркон {s}*2,5",),
+    "T14": ("циркон {s}*1",),
+    "T15": ("циркон {s}*0,6",),
+    "T33": ("циркон {s}*0,3", "{s}*0,3"),
+    "T17": ("{s}*1,5 торцевая", "циркон {s}*1,5"),
+    "T11": ("циркон {s}*2,5",),
+    "T12": ("циркон {s}*1",),
+}
 
 
-def _kind_key(name: str) -> str:
-    return " ".join(name.lower().replace("х", "*").replace("x", "*").replace(".", ",").split()).replace(" *", "*").replace("* ", "*")
-
-
-def builtin_kind(kinds: Iterable[ToolKind], names: str) -> Optional[ToolKind]:
-    """Тип за вшитою парою T-номер → назва (перша назва гнізда, що її має)."""
-    by_name = {_kind_key(k.name): k for k in kinds}
-    for name in (tnum(n) for n in names.split("/") if n.strip()):
-        wanted = BUILTIN_SLOT_KINDS.get(name)
-        if wanted:
-            return by_name.get(wanted)
+def shank_mm(machine_name: str) -> Optional[int]:
+    """Хвостовик фрез верстата за назвою: 150 — 3 мм; 250i (нова серія) — 6;
+    інший 250 (стара серія) — 3; 350 — 6. Невідома назва — None."""
+    name = (machine_name or "").lower()
+    if "150" in name:
+        return 3
+    if "250i" in name:
+        return 6
+    if "250" in name:
+        return 3
+    if "350" in name:
+        return 6
     return None
 
 
-def kind_for_event(event: MachineToolEvent, kinds: list[ToolKind]) -> Optional[ToolKind]:
+def _kind_key(name: str) -> str:
+    text = " ".join(name.lower().replace("х", "*").replace("x", "*").replace(".", ",").split())
+    return text.replace(" *", "*").replace("* ", "*")
+
+
+def slot_kind(kinds: Iterable[ToolKind], names: str, machine_name: str) -> Optional[ToolKind]:
+    """Тип за картою гнізд: перша назва гнізда, що є в карті, і хвостовик верстата."""
+    shank = shank_mm(machine_name)
+    if shank is None:
+        return None
+    by_name = {_kind_key(k.name): k for k in kinds}
+    for name in (tnum(n) for n in names.split("/") if n.strip()):
+        wanted = SLOT_KINDS.get(name)
+        if wanted:
+            for pattern in wanted:
+                kind = by_name.get(pattern.format(s=shank))
+                if kind is not None:
+                    return kind
+            return None
+    return None
+
+
+def kind_for_event(event: MachineToolEvent, kinds: list[ToolKind],
+                   machine_name: str = "") -> Optional[ToolKind]:
     """Тип фрези події верстата.
 
-    SmartControl — за T-номером. RemiCORE — за описом у ToolProperties.INI, а
-    коли опису нема чи він не впізнаний — за номером гнізда з колонки
-    T-номерів (власник 08.12.26: «T13 це завжди 6*2,5 zr, T14 — 6*1 zr»;
-    на 350i_Titan поле опису порожнє в усіх гніздах)."""
+    Спершу карта гнізд цеху (`SLOT_KINDS` + хвостовик з назви верстата). Гніздо
+    поза картою — довідник: SmartControl за T-номером, RemiCORE за описом у
+    ToolProperties.INI, а без опису — за номером гнізда з колонки T-номерів."""
     before = json.loads(event.before_json or "{}")
     after = json.loads(event.after_json or "{}")
     ini = before.get("run_hours") is not None or after.get("run_hours") is not None
     names = str(before.get("tool_names") or after.get("tool_names") or "")
-    kind = match_kind(kinds, names, ini=ini)
     slot = f"T{event.place}" if ini and event.place is not None else names
+    kind = slot_kind(kinds, slot, machine_name)
+    if kind is None:
+        kind = match_kind(kinds, names, ini=ini)
     if kind is None and ini and event.place is not None:
         kind = match_kind(kinds, slot, ini=False)
-    if kind is None:
-        kind = builtin_kind(kinds, slot)
     return kind
 
 
@@ -225,7 +263,7 @@ def rematch_unknown(db: Session) -> int:
     found = 0
     for change in rows:
         event = db.get(MachineToolEvent, change.event_id)
-        kind = kind_for_event(event, kinds) if event is not None else None
+        kind = kind_for_event(event, kinds, change.machine_label or "") if event is not None else None
         if kind is not None:
             change.kind_id = kind.id
             found += 1
@@ -250,7 +288,7 @@ def _from_event(event: MachineToolEvent, kinds: list[ToolKind], machine: Optiona
     after = json.loads(event.after_json or "{}")
     ini = before.get("run_hours") is not None or after.get("run_hours") is not None
     names = str(before.get("tool_names") or after.get("tool_names") or "")
-    kind = kind_for_event(event, kinds)
+    kind = kind_for_event(event, kinds, machine.name if machine else "")
     if ini:
         hours = before.get("run_hours")
         note = f"T{event.place} · лічильник {_fmt_hours(hours)} → {_fmt_hours(after.get('run_hours'))}"

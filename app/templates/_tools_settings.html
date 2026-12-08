@@ -33,7 +33,7 @@
 
     <div class="fr-card fr-sec fr-wide">
         <h2>Довідник типів фрез</h2>
-        <p class="fr-hint">Як верстат називає тип. T-номери гнізд через кому (<code>T13</code>) — для всіх верстатів: SmartControl і RemiCORE, де опису фрези немає (як на Titan). Опис RemiCORE — шматок опису з INI через «;» (<code>2,5mm Zr-Al</code>), перевіряється першим. Порожньо — заміна з верстата піде в «Тип не впізнано»; збережений тип одразу підхоплює такі заміни.</p>
+        <p class="fr-hint">Гнізда цеху визначаються самі, без довідника: T13 — 2,5, T14 — 1,0, T15 — 0,6, T33 — 0,3, T17 — 1,5 торцева; ПММА T11 — 2,5, T12 — 1,0. Хвостовик — з верстата: 250i (нова серія) і 350 — 6 мм, 250 стара серія і 150 — 3 мм. Колонки нижче — лише для інших гнізд: T-номери через кому (<code>T21</code>), опис RemiCORE з INI через «;» (<code>2,5mm Zr-Al</code>).</p>
         <div class="fr-khead"><span>Тип</span><span>Матеріал</span><span>T-номери</span><span>RemiCORE (опис)</span><span>Показувати</span><span></span></div>
         {% for k in all_kinds %}
         <form class="fr-krow" hx-post="/tools/settings/kind" hx-target="#fr-settings" hx-swap="outerHTML">

@@ -382,21 +382,48 @@ def test_sheet_write_is_on_by_default_from_the_start_of_auto_tracking(db_session
     assert tool_sheet.waiting(db_session) == []
 
 
-def test_t13_t14_are_known_without_any_directory_setup(db_session):
-    """Довідник без жодного T-номера: Boris T13/T14 (RemiCORE) і Sec «T13/T40/T50»."""
+# Довідник як на проді 08.12.26 (знімок власника) — без жодного T-номера.
+SHOP_KINDS = ["Циркон 6*2,5", "Циркон 6*1", "Циркон 3*2,5", "Циркон 3*1", "Титан 6*3", "Титан 6*2",
+              "Титан 6*1", "Циркон 6*0,6", "Циркон 6*0,3", "Циркон 3*1,5", "Циркон 3*0,6", "Циркон 3*0,3",
+              "Титан 6*1,5", "6x1.5 торцевая", "6x0.3", "3x0.3"]
+
+
+@pytest.mark.parametrize("machine, slot, expected", [
+    # 6 мм: 250 нової серії і 350 старої
+    ("250i-Sec", "T13/T40/T50", "Циркон 6*2,5"), ("250i-Tolik", "T14", "Циркон 6*1"),
+    ("350i-Boris", "T13", "Циркон 6*2,5"), ("350i-Boris", "T14", "Циркон 6*1"),
+    ("350i_Titan", "T15", "Циркон 6*0,6"), ("350i Loader", "T33", "Циркон 6*0,3"),
+    ("350i-Boris", "T17", "6x1.5 торцевая"),
+    # 3 мм: 250 старої серії і 150 серія
+    ("150i-Olejka", "T13", "Циркон 3*2,5"), ("250-New", "T14", "Циркон 3*1"),
+    ("150i-Olejka", "T15", "Циркон 3*0,6"), ("250-New", "T33", "Циркон 3*0,3"),
+    ("150i-Olejka", "T17", "Циркон 3*1,5"),
+    # ПММА — той самий блок за геометрією
+    ("250-pmma", "T11", "Циркон 3*2,5"), ("250-pmma", "T12", "Циркон 3*1"),
+    ("250i-Sec", "T11/T90", "Циркон 6*2,5"),
+    # Поза картою чи невідомий верстат — не вгадуємо
+    ("250i-Sec", "T40/T50", None), ("Sisma", "T13", None),
+])
+def test_slot_map_gives_type_by_slot_and_shank_without_directory(machine, slot, expected):
+    kinds = [ToolKind(id=i + 1, name=n) for i, n in enumerate(SHOP_KINDS)]
+    kind = tool_changes.slot_kind(kinds, slot, machine)
+    assert (kind.name if kind else None) == expected
+
+
+def test_slot_map_wins_over_directory_and_directory_covers_other_slots():
     zr25 = ToolKind(id=1, name="Циркон 6*2,5")
-    zr1 = ToolKind(id=2, name="Циркон 6*1")
-    kinds = [zr25, zr1, ToolKind(id=3, name="Титан 6*3")]
-    assert tool_changes.builtin_kind(kinds, "T13") is zr25
-    assert tool_changes.builtin_kind(kinds, "T14") is zr1
-    assert tool_changes.builtin_kind(kinds, "T13/T40/T50") is zr25
-    assert tool_changes.builtin_kind(kinds, "T40/T50") is None
-    # Довідник має перевагу: T13 вписано іншому типу — береться довідник.
-    custom = ToolKind(id=4, name="Свій", sc_names="T13")
-    event = MachineToolEvent(machine_id=1, place=5, kind="remaining_up", at=datetime(2026, 12, 8),
-                             before_json='{"tool_names": "T13/T40/T50"}', after_json="{}")
-    assert tool_changes.kind_for_event(event, kinds + [custom]) is custom
-    assert tool_changes.kind_for_event(event, kinds) is zr25
+    wrong = ToolKind(id=2, name="Свій", sc_names="T13,T88")
+    sc = MachineToolEvent(machine_id=1, place=5, kind="remaining_up", at=datetime(2026, 12, 8),
+                          before_json='{"tool_names": "T13/T40/T50"}', after_json="{}")
+    assert tool_changes.kind_for_event(sc, [zr25, wrong], "250i-Sec") is zr25
+    other = MachineToolEvent(machine_id=1, place=5, kind="remaining_up", at=datetime(2026, 12, 8),
+                             before_json='{"tool_names": "T88"}', after_json="{}")
+    assert tool_changes.kind_for_event(other, [zr25, wrong], "250i-Sec") is wrong
+    # RemiCORE: гніздо 14 на Boris без опису й без довідника.
+    zr1 = ToolKind(id=3, name="Циркон 6*1")
+    ini = MachineToolEvent(machine_id=1, place=14, kind="counter_reset", at=datetime(2026, 12, 8),
+                           before_json='{"run_hours": 61.2, "tool_names": ""}', after_json='{"run_hours": 0}')
+    assert tool_changes.kind_for_event(ini, [zr25, zr1], "350i-Boris") is zr1
 
 
 def test_sheet_write_reports_missing_block_and_keeps_waiting(db_session):
