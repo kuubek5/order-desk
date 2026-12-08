@@ -1,0 +1,65 @@
+{# Статистика «Фрез», варіант A (design/tools-stats-variants.html, власник 08.12.26).
+   Один фрагмент на два місця: CRM (`public` false — HTMX свапає #fr-stats) і сторінка
+   керівниці на табло 8010 (`public` true — звичайні посилання, скриптів там немає). #}
+{% macro go(period, units) -%}
+{%- if public -%}href="?period={{ period }}&amp;units={{ units }}"
+{%- else -%}href="/tools?tab=stats&amp;period={{ period }}&amp;units={{ units }}" hx-get="/tools/stats?period={{ period }}&amp;units={{ units }}" hx-target="#fr-stats" hx-swap="outerHTML" hx-push-url="/tools?tab=stats&amp;period={{ period }}&amp;units={{ units }}" data-kload="#fr-stats"{%- endif -%}
+{%- endmacro %}
+<section id="fr-stats" class="fr-stats" aria-label="Статистика замін фрез">
+    <div class="fr-bar">
+        <div class="fr-chips" role="group" aria-label="Період ресурсу">
+            {% for key, label in [('all', 'уся історія'), ('365', 'рік')] %}
+            <a class="fr-chip{% if stat_period == key %} is-on{% endif %}" {{ go(key, stat_units) }}>{{ label }}</a>
+            {% endfor %}
+        </div>
+        <div class="fr-chips" role="group" aria-label="Титан у старих рядках">
+            <a class="fr-chip{% if stat_units == 'min' %} is-on{% endif %}" {{ go(stat_period, 'min') }} title="Старі рядки титану понад 200 записано хвилинами — перераховуються в години">титан &gt;200 — хвилини</a>
+            <a class="fr-chip{% if stat_units == 'raw' %} is-on{% endif %}" {{ go(stat_period, 'raw') }}>як записано</a>
+        </div>
+    </div>
+
+    <div class="fr-card fr-sbox">
+        <h2>Скільки живе фреза</h2>
+        <p class="fr-hint">Кожна точка — одна заміна (години на лічильнику перед скиданням). Смуга — звичайний ресурс (10–90 % замін), риска — медіана. <span class="fr-dot-early" aria-hidden="true"></span> рання заміна — менше половини медіани (поломка, брак).{% if stat_units == 'min' and stat_converted %} Перераховано з хвилин: {{ stat_converted }}.{% endif %}</p>
+        {% if stat_blocks %}
+        <div class="fr-res">
+            {% for b in stat_blocks %}
+            <div class="fr-res-nm"><span class="fr-sw fr-k{{ b.series }}" aria-hidden="true"></span>{{ b.kind.name }}<small>{{ b.count }} {{ 'заміна' if b.count % 10 == 1 and b.count % 100 != 11 else ('заміни' if b.count % 10 in [2,3,4] and b.count % 100 not in [12,13,14] else 'замін') }}</small></div>
+            <div class="fr-res-plot">
+                <div class="fr-strip">
+                    <div class="fr-strip-box" style="left:{{ b.pct(b.p10) }}%;width:{{ (b.pct(b.p90) - b.pct(b.p10))|round(2) }}%"></div>
+                    {% for p in b.points %}<i class="{% if p.early %}is-early{% endif %}" style="left:{{ p.left }}%" title="{{ p.title }}"></i>{% endfor %}
+                    <div class="fr-strip-med" style="left:{{ b.pct(b.median) }}%"></div>
+                </div>
+                <div class="fr-axis" aria-hidden="true">{% for at, v in b.axis %}<span style="left:{{ at }}%">{{ v }}</span>{% endfor %}</div>
+            </div>
+            <div class="fr-res-figs">
+                <span>медіана <b>{{ fmt_hours(b.median) }}</b></span>
+                <span>звичайно <b>{{ fmt_hours(b.p10) }}–{{ fmt_hours(b.p90) }}</b></span>
+                {% if b.early %}<span class="fr-tag fr-warn">ранніх {{ b.early }}</span>{% endif %}
+            </div>
+            {% if b.machines %}
+            <div class="fr-res-mach">{% for name, n, med in b.machines %}<span class="fr-chip fr-chip-static">{{ name }} <b class="fr-mono">{{ n }} · {{ fmt_hours(med) }} год</b></span>{% endfor %}</div>
+            {% endif %}
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="fr-hint">Замін із годинами ще немає.</p>
+        {% endif %}
+    </div>
+
+    <div class="fr-card fr-sbox">
+        <h2>Витрата по місяцях</h2>
+        <p class="fr-hint">Скільки фрез кожного типу пішло за місяць — останні {{ stat_months|length }} місяці. Основа для замовлення фрез.</p>
+        <div class="fr-legend">{% for s, name in stat_legend %}<span><span class="fr-sw fr-k{{ s }}" aria-hidden="true"></span>{{ name }}</span>{% endfor %}</div>
+        <div class="fr-mbars">
+            {% for m in stat_months %}
+            <div class="fr-mcol" title="{{ m.key }}: {{ m.total }}{% for s, name, n, h in m.parts %} · {{ name }} {{ n }}{% endfor %}">
+                {% for s, name, n, h in m.parts %}<b class="fr-k{{ s }}" style="height:{{ h }}%"></b>{% endfor %}
+                <span class="fr-mcol-n">{{ m.total or '' }}</span>
+            </div>
+            {% endfor %}
+        </div>
+        <div class="fr-mlab" aria-hidden="true">{% for m in stat_months %}<span>{{ m.label }}</span>{% endfor %}</div>
+    </div>
+</section>

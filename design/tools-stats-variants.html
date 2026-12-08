@@ -1,0 +1,185 @@
+<!doctype html><html lang="uk"><head><meta charset="utf-8"><title>Фрези — статистика: варіанти</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* Макет екрана «Фрези» (08.12.26). Дані — справжня вкладка «2026» таблиці «Фрезы»;
+   рядки «з верстата» і стан гнізд — ПРИКЛАД (Loader — справжній ToolProperties.INI 08.12). */
+:root{
+  --bg:#0d1117; --grid:rgba(45,212,191,.05); --card:#161d27; --card2:#1b2431; --line:#222c3a; --line2:#2c3949;
+  --text:#e8eff7; --muted:#8fa3bb; --dim:#5f7187;
+  --accent:#14b8a6; --accent-soft:rgba(20,184,166,.12); --ok:#5eead4; --warn:#f0a35e; --warn-soft:rgba(240,163,94,.12);
+  --bad:#f87171; --bad-soft:rgba(248,113,113,.10); --blue:#60a5fa; --blue-soft:rgba(96,165,250,.12);
+  --display:'Golos Text',system-ui,sans-serif; --mono:'JetBrains Mono',ui-monospace,monospace; --r:10px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--display)}
+body{background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:32px 32px}
+.mono{font-family:var(--mono);font-size:12.5px} .muted{color:var(--muted)} .dim{color:var(--dim)}
+.switch{position:sticky;top:0;z-index:5;display:flex;gap:6px;align-items:center;padding:10px 22px;background:#0a0e14;border-bottom:1px solid var(--line)}
+.switch b{margin-right:10px;color:var(--muted);font-weight:600}
+.switch button{border:1px solid var(--line2);background:var(--card);color:var(--muted);border-radius:999px;padding:5px 14px;font:600 13px var(--display);cursor:pointer}
+.switch button.on{color:var(--text);border-color:rgba(20,184,166,.55);background:var(--accent-soft)}
+.switch .note{margin-left:auto;font-size:12px;color:var(--dim)}
+.v{display:none} .v.on{display:block}
+.top{display:flex;align-items:center;gap:14px;padding:16px 22px 12px;flex-wrap:wrap}
+.top h1{font-size:26px;font-weight:850;letter-spacing:-.02em;margin:0}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding:0 22px}
+.tabs a{padding:9px 14px;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent;font-weight:600;cursor:default}
+.tabs a.on{color:var(--text);border-color:var(--accent)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line2);border-radius:999px;padding:4px 11px;font-size:12.5px;color:var(--muted);background:var(--card);cursor:pointer;user-select:none}
+.chip.on{color:var(--text);border-color:rgba(20,184,166,.5);background:var(--accent-soft)}
+.chip b{font-family:var(--mono);font-weight:500;color:var(--dim);margin-left:4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
+.btn{display:inline-flex;align-items:center;gap:7px;border-radius:8px;padding:7px 13px;font:600 13px var(--display);border:1px solid var(--line2);background:var(--card2);color:var(--text);cursor:pointer}
+.btn.apex{background:var(--accent);color:#04201d;border-color:var(--accent)}
+.tag{font-size:11px;border-radius:5px;padding:1px 6px;font-family:var(--mono);white-space:nowrap}
+.tag.auto{color:var(--blue);background:var(--blue-soft)} .tag.warn{color:var(--warn);background:var(--warn-soft)} .tag.dim{color:var(--dim);background:rgba(143,163,187,.08)}
+.tag.ok{color:var(--ok);background:rgba(94,234,212,.08)} .tag.bad{color:var(--bad);background:var(--bad-soft)}
+input,select{font:13px var(--display);color:var(--text);background:var(--card2);border:1px solid var(--line2);border-radius:7px;padding:7px 9px;width:100%}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.wrap{padding:18px 22px 40px}
+.hint{font-size:12px;color:var(--dim);margin-top:6px}
+
+
+/* Статистика замін фрез (08.12.26). Дані — справжня історія таблиці «Фрезы», 1027 замін 2020–2026. */
+.sec{margin-top:18px} .sec h2{font-size:17px;margin:0 0 4px;font-weight:800} .sec>.hint{margin:0 0 10px}
+.alert{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid rgba(240,163,94,.35);background:var(--warn-soft);border-radius:var(--r);font-size:13px}
+.alert b{color:var(--warn)} .alert label{display:flex;gap:7px;align-items:center;white-space:nowrap;margin-left:auto;cursor:pointer}
+.alert input{width:auto}
+/* A */
+.res{display:grid;grid-template-columns:150px minmax(0,1fr) 230px;gap:6px 16px;align-items:center}
+.res .nm{font-weight:700} .res .nm small{display:block;font:500 11.5px var(--mono);color:var(--dim)}
+.strip{position:relative;height:30px;border-bottom:1px solid var(--line)}
+.strip .box{position:absolute;top:7px;height:16px;background:var(--accent-soft);border:1px solid rgba(20,184,166,.35);border-radius:4px}
+.strip .med{position:absolute;top:3px;height:24px;width:2px;background:var(--accent)}
+.strip i{position:absolute;top:12px;width:5px;height:5px;border-radius:50%;background:rgba(232,239,247,.35);transform:translateX(-50%)}
+.strip i.early{background:var(--warn)}
+.axis{position:relative;height:16px;font:11px var(--mono);color:var(--dim)} .axis span{position:absolute;transform:translateX(-50%)}
+.figs{display:flex;gap:12px;font-size:12px;color:var(--muted)} .figs b{font:600 15px var(--mono);color:var(--text)}
+.mchips{grid-column:2/4;display:flex;gap:6px;flex-wrap:wrap;margin:-2px 0 8px}
+.bars{display:flex;align-items:flex-end;gap:4px;height:150px;padding-top:10px}
+.bars .col{flex:1;display:flex;flex-direction:column-reverse;gap:1px;min-width:0;position:relative}
+.bars .col b{display:block;border-radius:2px}
+.bars .col .n{position:absolute;top:-16px;left:0;right:0;text-align:center;font:10.5px var(--mono);color:var(--dim)}
+.mlab{display:flex;gap:4px;font:10.5px var(--mono);color:var(--dim)} .mlab span{flex:1;text-align:center;min-width:0;overflow:hidden}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:8px 0} .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+/* B */
+table.t{width:100%;border-collapse:collapse;font-size:13px}
+.t th{text-align:left;font-weight:600;color:var(--dim);font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;padding:8px 10px;border-bottom:1px solid var(--line2)}
+.t td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle} .t td.r,.t th.r{text-align:right}
+.t tr:hover td{background:rgba(255,255,255,.02)}
+.spark{display:flex;align-items:flex-end;gap:2px;height:26px;width:170px} .spark b{flex:1;background:rgba(20,184,166,.55);border-radius:1px;min-height:1px}
+.rng{position:relative;width:150px;height:10px;background:rgba(143,163,187,.08);border-radius:5px}
+.rng b{position:absolute;top:0;height:10px;background:var(--accent-soft);border:1px solid rgba(20,184,166,.4);border-radius:5px}
+.rng i{position:absolute;top:-2px;width:2px;height:14px;background:var(--accent)}
+/* C */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.kpi{padding:14px 16px} .kpi .l{font-size:12px;color:var(--muted)} .kpi .kv{font:700 28px var(--mono);margin:4px 0}
+.kpi .s{font-size:12px;color:var(--dim)} .up{color:var(--warn)} .down{color:var(--ok)}
+.heat{display:grid;gap:2px;font:11px var(--mono)} .heat .c{height:22px;border-radius:3px;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.75)}
+.heat .h{color:var(--dim);display:flex;align-items:center} .heat .h.top{justify-content:center;font-size:10px}
+.two{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px}
+.pad{padding:14px 16px}
+.hbar{display:grid;grid-template-columns:120px minmax(0,1fr) 54px;gap:8px;align-items:center;font-size:13px;margin:6px 0}
+.hbar .b{height:14px;border-radius:3px;background:var(--accent-soft);position:relative} .hbar .b b{position:absolute;inset:0 auto 0 0;background:rgba(20,184,166,.6);border-radius:3px}
+</style></head><body>
+<div class="switch"><b>Статистика «Фрез»:</b>
+<button data-v="a" class="on">A · Ресурс по типах</button><button data-v="b">B · Зведена таблиця</button><button data-v="c">C · Огляд керівника</button>
+<span class="note">Справжня історія таблиці «Фрезы»: 1027 замін, 2020–2026</span></div>
+<div class="tabs"><a>Облік</a><a class="on">Статистика</a><a>Налаштування</a></div>
+<div class="wrap">
+<div class="alert" id="unit"><div><b>Титан: години чи хвилини?</b> У старих рядках титанових фрез числа 400–990, а на 350t — 8–20. Схоже, частину писали в хвилинах (таблиця й зветься «кол-во пройденных минут»): 870 хв ≈ 14,5 год — як на 350t. Без поправки ресурс титану неправдивий.</div>
+<label><input type="checkbox" id="fix" checked> Рахувати титан понад 200 як хвилини</label></div>
+
+<div class="v on" id="v-a">
+ <div class="sec"><h2>Скільки живе фреза</h2><p class="hint">Кожна точка — одна заміна (години на лічильнику перед скиданням). Смуга — звичайний ресурс (10–90 % замін), риска — медіана. <span style="color:var(--warn)">●</span> — рання заміна: менше половини медіани (поломка, брак, перевірити).</p>
+  <div class="card pad"><div class="res" id="a-res"></div></div></div>
+ <div class="sec"><h2>Витрата по місяцях</h2><p class="hint">Скільки фрез кожного типу пішло за місяць — останні 24 місяці. Основа для замовлення фрез.</p>
+  <div class="card pad"><div class="legend" id="a-leg"></div><div class="bars" id="a-bars"></div><div class="mlab" id="a-lab"></div></div></div>
+</div>
+
+<div class="v" id="v-b">
+ <div class="sec"><h2>Зведення за типами</h2><p class="hint">Один рядок — один тип. Читається зліва направо: скільки міняли, скільки живе, наскільки стабільно, як витрата йде в часі.</p>
+ <div class="card"><table class="t"><thead><tr><th>Тип</th><th class="r">Замін за 12 міс</th><th class="r">На місяць</th><th class="r">Медіана, год</th><th>Розкид (10–90 %)</th><th class="r">Ранні</th><th>Витрата, 24 міс</th></tr></thead><tbody id="b-rows"></tbody></table></div></div>
+</div>
+
+<div class="v" id="v-c">
+ <div class="sec"><div class="kpis" id="c-kpi"></div></div>
+ <div class="sec two">
+  <div class="card pad"><h2 style="font-size:15px;margin:0 0 8px">Витрата: тип × місяць</h2><div class="heat" id="c-heat"></div></div>
+  <div class="card pad"><h2 style="font-size:15px;margin:0 0 4px">Ресурс, медіана годин</h2><p class="hint" style="margin:0 0 8px">Довша смуга — фреза живе довше.</p><div id="c-res"></div></div>
+ </div>
+</div>
+<p class="hint" style="margin-top:22px">Верстати в історії записано по-різному («350t», «350T», «-»…). Після мапи міток (питання власнику) розбивка за верстатами стане точною — у макеті A вона в чіпах під кожним типом.</p>
+</div>
+<script>
+const D = {"kinds": {"Циркон 6*1": {"n": 360, "hours": [8.0, 10.0, 14.0, 15.0, 16.0, 20.0, 21.0, 23.0, 25.0, 26.0, 27.0, 27.0, 29.0, 29.0, 29.0, 29.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 31.0, 31.0, 31.0, 31.0, 31.0, 31.0, 31.0, 31.0, 31.5, 31.7, 32.0, 32.0, 32.0, 32.0, 32.0, 32.0, 32.0, 32.0, 32.0, 32.0, 32.2, 33.0, 33.0, 33.0, 33.0, 33.0, 33.0, 33.0, 33.5, 34.0, 34.0, 34.0, 34.0, 34.0, 34.0, 34.0, 35.0, 35.0, 35.0, 35.0, 36.0, 36.0, 36.0, 36.0, 36.0, 37.0, 37.0, 37.0, 37.0, 37.0, 38.0, 38.0, 38.0, 38.0, 38.0, 38.0, 38.0, 39.0, 39.0, 39.0, 39.0, 39.0, 39.0, 40.0, 40.0, 40.0, 41.0, 41.0, 41.0, 41.0, 41.0, 41.0, 41.0, 41.8, 42.0, 42.0, 42.0, 42.0, 42.0, 42.0, 43.0, 43.0, 43.0, 44.0, 44.0, 44.0, 44.0, 45.0, 45.0, 46.0, 46.0, 46.0, 46.0, 46.0, 46.0, 47.0, 47.0, 47.0, 47.0, 47.0, 47.0, 47.0, 48.0, 48.0, 48.0, 48.0, 49.0, 49.0, 49.0, 49.0, 49.0, 50.0, 50.0, 51.0, 51.0, 51.0, 51.0, 51.0, 51.0, 52.0, 52.0, 52.0, 52.0, 52.0, 52.0, 52.0, 52.0, 52.0, 52.0, 52.0, 53.0, 54.0, 54.0, 54.0, 54.0, 54.0, 54.0, 55.0, 55.0, 55.0, 55.0, 55.0, 55.0, 55.0, 55.8, 56.0, 56.0, 56.0, 56.0, 57.0, 57.0, 57.0, 57.0, 57.0, 58.0, 58.0, 58.0, 58.0, 58.0, 58.0, 58.0, 58.0, 58.0, 58.0, 58.0, 58.0, 58.0, 60.0, 61.0, 61.0, 61.0, 61.0, 61.0, 61.0, 61.0, 61.0, 62.0, 62.0, 62.0, 62.0, 63.0, 63.0, 63.0, 63.0, 63.0, 63.0, 63.0, 64.0, 64.0, 64.0, 64.0, 64.0, 65.0, 65.0, 65.0, 65.0, 66.0, 66.0, 66.0, 66.0, 67.0, 67.0, 67.0, 67.0, 67.0, 67.0, 67.0, 68.0, 68.0, 68.0, 68.0, 68.0, 68.0, 68.0, 68.0, 68.0, 68.0, 68.0, 68.0, 68.0, 68.0, 68.0, 68.0, 69.0, 69.0, 69.0, 69.0, 69.0, 70.0, 70.0, 70.0, 70.0, 70.0, 71.0, 71.0, 71.0, 71.0, 71.0, 71.0, 72.0, 72.0, 72.0, 73.0, 73.0, 73.0, 73.0, 73.0, 73.0, 73.0, 73.0, 73.0, 73.0, 73.0, 73.0, 74.0, 74.0, 74.0, 74.0, 75.0, 75.0, 76.0, 76.0, 76.0, 76.0, 76.0, 77.0, 78.0, 78.0, 78.0, 78.0, 78.0, 78.0, 79.0, 79.0, 79.0, 79.0, 79.0, 79.0, 81.0, 81.0, 81.0, 81.0, 83.0, 83.0, 83.0, 83.0, 84.0, 84.0, 84.0, 84.0, 85.0, 86.0, 86.0, 87.0, 87.0, 87.0, 87.0, 87.0, 87.0, 87.0, 87.0, 88.0, 89.0, 89.0, 89.0, 90.0, 91.0, 91.0, 92.0, 92.0, 93.0, 93.0, 93.0, 93.0, 93.0, 95.0, 96.0, 97.0, 97.0, 97.0, 98.0, 99.0, 100.0, 101.0, 102.0, 103.0, 109.0, 109.0, 115.0, 118.0, 121.0, 122.0, 123.0, 127.0, 130.0, 133.0, 157.0, 197.0], "machines": {"-": [60, 33.0], "350B": [59, 74.0], "350": [49, 51.0], "350t": [44, 59.5], "350T": [37, 57.0], "250tol": [20, 67.5]}}, "Циркон 3*1": {"n": 162, "hours": [16.0, 21.0, 25.0, 25.0, 25.8, 28.0, 29.0, 29.0, 29.0, 29.0, 30.0, 30.0, 30.0, 31.0, 31.0, 31.0, 31.0, 31.0, 31.0, 31.0, 32.0, 32.0, 32.0, 32.0, 33.0, 33.0, 33.0, 33.0, 34.0, 34.0, 34.0, 35.0, 36.0, 36.0, 36.0, 36.2, 36.8, 37.0, 37.0, 38.0, 38.0, 38.0, 38.0, 38.0, 38.0, 38.3, 39.0, 39.0, 39.0, 39.0, 40.0, 40.0, 40.0, 40.0, 41.0, 41.0, 41.0, 41.0, 41.0, 41.0, 41.0, 41.0, 42.0, 42.0, 43.0, 43.0, 43.0, 44.0, 44.0, 44.0, 44.0, 44.0, 44.0, 45.0, 45.0, 45.0, 46.0, 46.7, 48.0, 48.0, 48.0, 48.0, 49.0, 49.0, 51.0, 52.0, 52.0, 52.0, 53.0, 54.0, 54.0, 55.0, 55.0, 55.0, 55.0, 55.0, 55.0, 55.0, 56.0, 56.0, 57.0, 58.0, 58.0, 60.0, 60.0, 64.0, 64.0, 65.0, 65.0, 67.0, 67.0, 68.0, 68.0, 70.0, 71.0, 73.0, 73.0, 73.0, 73.0, 74.0, 75.0, 75.0, 77.0, 78.0, 79.0, 79.0, 79.0, 80.0, 80.0, 81.0, 87.0, 87.0, 87.0, 87.0, 87.0, 88.0, 88.0, 90.0, 92.0, 93.0, 93.0, 93.0, 94.0, 95.0, 95.0, 97.0, 98.0, 99.0, 103.0, 105.0, 110.0, 110.0, 111.0, 133.0, 145.0, 151.0, 156.0, 159.0, 160.0, 160.0, 167.0, 185.0], "machines": {"-": [32, 32.0], "150": [29, 41.0], "250new": [20, 62.0], "250dry pmma": [14, 110.0], "250n": [11, 44.0], "150Ole": [10, 78.0]}}, "Циркон 6*2,5": {"n": 147, "hours": [15.0, 21.0, 27.0, 28.0, 29.0, 29.0, 29.0, 30.0, 31.0, 31.0, 31.0, 31.0, 31.0, 32.0, 33.0, 33.0, 33.0, 33.0, 34.0, 34.0, 34.0, 34.0, 34.0, 35.0, 35.0, 35.0, 36.0, 36.0, 36.0, 36.0, 36.2, 37.0, 38.0, 38.0, 38.0, 38.0, 38.0, 38.0, 39.0, 39.0, 40.0, 41.0, 41.0, 41.0, 42.0, 43.0, 43.0, 43.0, 43.0, 44.0, 44.0, 44.0, 44.0, 45.0, 45.0, 45.0, 46.0, 46.0, 46.0, 46.0, 47.0, 48.0, 48.0, 48.0, 48.0, 48.0, 48.0, 48.0, 48.0, 49.0, 49.0, 49.0, 50.0, 50.0, 51.0, 51.0, 51.0, 51.0, 52.0, 52.0, 52.0, 52.0, 53.0, 53.0, 54.0, 54.0, 56.0, 56.0, 56.0, 56.0, 57.0, 58.0, 58.0, 58.0, 58.0, 58.0, 59.0, 60.0, 61.0, 61.0, 61.0, 61.0, 62.0, 62.0, 63.0, 63.0, 64.0, 64.0, 64.0, 65.0, 65.0, 66.0, 67.0, 67.0, 67.0, 67.0, 67.0, 67.0, 68.0, 68.0, 68.0, 68.0, 69.0, 69.0, 71.0, 71.0, 72.0, 72.0, 72.0, 72.0, 73.0, 75.0, 75.0, 78.0, 78.0, 80.0, 81.0, 81.0, 82.0, 83.0, 83.0, 87.0, 88.0, 90.0, 110.0, 120.0, 122.0], "machines": {"-": [26, 33.0], "350B": [25, 56.0], "350t": [23, 48.0], "350": [19, 44.0], "350T": [11, 49.0], "250tol": [9, 71.0]}}, "Циркон 3*2,5": {"n": 97, "hours": [25.0, 27.0, 28.0, 28.0, 29.0, 29.0, 29.0, 29.0, 31.0, 31.0, 32.0, 32.0, 33.0, 33.0, 33.0, 33.0, 33.0, 33.0, 34.0, 34.4, 36.0, 36.0, 37.0, 37.0, 38.0, 38.0, 39.0, 39.0, 41.0, 41.0, 41.0, 41.0, 41.0, 42.0, 44.0, 44.0, 45.0, 46.0, 47.0, 47.0, 48.0, 51.0, 52.0, 53.0, 53.0, 56.0, 57.0, 59.0, 64.0, 64.0, 65.0, 66.0, 66.0, 66.0, 67.0, 68.0, 68.0, 69.0, 70.0, 71.0, 73.0, 76.0, 78.0, 78.0, 79.0, 80.0, 81.0, 81.0, 83.0, 83.0, 83.0, 83.0, 87.0, 87.0, 87.0, 93.0, 94.0, 95.0, 98.0, 99.0, 99.0, 110.0, 112.0, 120.0, 120.0, 123.0, 123.0, 143.0, 150.0, 151.0, 153.0, 161.0, 163.0, 170.0, 174.0, 180.0, 183.0], "machines": {"-": [19, 33.0], "250dry pmma": [18, 116.0], "150": [14, 43.0], "250new": [12, 61.5], "150Ole": [5, 78.0], "250n": [4, 42.0]}}, "Титан 6*3": {"n": 87, "hours": [6.0, 7.0, 7.5, 8.8, 8.9, 9.0, 9.1, 9.3, 10.0, 10.1, 10.5, 11.0, 11.0, 12.0, 12.0, 12.0, 12.0, 12.0, 12.1, 13.0, 14.0, 14.0, 14.0, 14.0, 15.0, 15.0, 15.0, 15.0, 15.0, 16.0, 16.0, 17.0, 18.0, 19.0, 88.0, 90.0, 198.0, 300.0, 330.0, 385.0, 411.0, 420.0, 420.0, 420.0, 498.0, 508.0, 520.0, 530.0, 537.0, 540.0, 540.0, 590.0, 597.0, 601.0, 601.0, 604.0, 610.0, 610.0, 610.0, 610.0, 611.0, 615.0, 620.0, 620.0, 623.0, 625.0, 640.0, 670.0, 721.0, 723.0, 750.0, 753.0, 870.0, 873.0, 875.0, 898.0, 910.0, 911.0, 928.0, 935.0, 945.0, 958.0, 962.0, 980.0, 980.0, 987.0, 995.0], "machines": {"-": [35, 420.0], "550": [28, 871.5], "350t": [21, 14.0], "350": [2, 54.0], "550 заменил на фрезу imes, т.к. с предыдущей вырвало два премила": [1, 198.0]}}, "Титан 6*2": {"n": 52, "hours": [8.0, 9.0, 9.0, 9.2, 10.0, 10.1, 10.2, 10.4, 10.5, 10.6, 11.0, 11.0, 12.0, 12.0, 12.0, 13.0, 13.0, 14.0, 16.0, 16.0, 17.0, 410.0, 431.0, 450.0, 486.0, 522.0, 530.0, 541.0, 580.0, 590.0, 590.0, 595.0, 598.0, 610.0, 620.0, 630.0, 634.0, 637.0, 650.0, 660.0, 660.0, 680.0, 750.0, 750.0, 776.0, 810.0, 827.0, 840.0, 856.0, 950.0, 950.0, 960.0], "machines": {"-": [19, 590.0], "350t": [15, 12.0], "550": [14, 763.0], "350Т": [2, 615.0], "350": [1, 8.0], "350T": [1, 680.0]}}, "Титан 6*1": {"n": 39, "hours": [6.7, 10.1, 10.1, 10.3, 10.8, 11.0, 11.0, 12.0, 12.0, 12.0, 14.0, 14.0, 14.0, 16.0, 22.0, 173.0, 181.0, 250.0, 251.0, 485.0, 489.0, 500.0, 500.0, 500.0, 500.0, 510.0, 520.0, 601.0, 625.0, 633.0, 704.0, 720.0, 760.0, 815.0, 850.0, 900.0, 920.0, 968.0, 990.0], "machines": {"-": [14, 494.5], "550": [14, 712.0], "350t": [8, 12.0], "350": [2, 18.0], "350Т": [1, 760.0]}}, "Циркон 3*0,6": {"n": 6, "hours": [45.0, 47.0, 50.0, 64.0, 90.0, 124.0], "machines": {"150Pra": [2, 48.5], "150O": [1, 45.0], "250": [1, 124.0], "150": [1, 64.0], "250Dry": [1, 90.0]}}}, "months": [["2024-09", {"Циркон 6*2,5": 1, "Циркон 6*1": 1, "Циркон 3*2,5": 1, "Циркон 3*1": 1}], ["2024-11", {"Циркон 6*2,5": 2, "Циркон 6*1": 6, "Циркон 3*2,5": 3, "Циркон 3*1": 6, "Циркон 3*0,6": 1, "Титан 6*3": 2, "Титан 6*2": 1, "Титан 6*1": 1}], ["2024-12", {"Циркон 6*2,5": 2, "Циркон 6*1": 10, "Циркон 3*2,5": 1, "Циркон 3*1": 3, "Титан 6*3": 1, "Титан 6*2": 1, "Титан 6*1": 1}], ["2025-01", {"Циркон 6*2,5": 2, "Циркон 6*1": 5, "Циркон 3*2,5": 2, "Циркон 3*1": 1, "6x1.5 торцевая": 1}], ["2025-02", {"Циркон 6*2,5": 1, "Циркон 6*1": 4, "Циркон 3*2,5": 1, "Циркон 3*1": 1, "Титан 6*3": 1}], ["2025-03", {"Циркон 6*2,5": 1, "Циркон 6*1": 4, "Циркон 3*2,5": 3, "Циркон 3*1": 3}], ["2025-04", {"Циркон 6*2,5": 5, "Циркон 6*1": 7, "Циркон 3*2,5": 1, "Циркон 3*1": 2}], ["2025-05", {"Циркон 6*1": 3}], ["2025-06", {"Циркон 6*2,5": 5, "Циркон 6*1": 14, "Циркон 3*2,5": 2, "Циркон 3*1": 2, "Титан 6*3": 1}], ["2025-07", {"Циркон 6*2,5": 3, "Циркон 6*1": 10, "Циркон 6*0,3": 1, "Циркон 3*2,5": 2, "Циркон 3*1": 3, "Титан 6*3": 3, "Титан 6*2": 2, "Титан 6*1": 1}], ["2025-08", {"Циркон 6*2,5": 5, "Циркон 6*1": 9, "Циркон 6*0,3": 1, "Циркон 3*2,5": 2, "Циркон 3*1": 1, "Титан 6*3": 1, "Титан 6*2": 1, "Титан 6*1": 1}], ["2025-09", {"Циркон 6*2,5": 4, "Циркон 6*1": 10, "Циркон 3*2,5": 2, "Циркон 3*1,5": 1, "Циркон 3*1": 2, "Циркон 3*0,6": 3, "Циркон 3*0,3": 1, "Титан 6*3": 2, "Титан 6*2": 1}], ["2025-10", {"Циркон 6*2,5": 1, "Циркон 6*1": 4, "Циркон 6*0,6": 1, "Циркон 3*2,5": 1, "Циркон 3*1": 1, "Титан 6*3": 1, "Титан 6*2": 1, "Титан 6*1": 1}], ["2025-12", {"Циркон 6*2,5": 1, "Циркон 6*1": 1, "Титан 6*3": 1, "Титан 6*2": 1}], ["2026-01", {"Циркон 6*2,5": 1, "Циркон 6*1": 2, "Титан 6*3": 1, "Титан 6*2": 1, "Титан 6*1": 1}], ["2026-02", {"Циркон 6*2,5": 4, "Циркон 6*1": 6, "Циркон 3*2,5": 2, "Циркон 3*1": 3, "Титан 6*3": 4, "Титан 6*2": 3, "Титан 6*1": 1}], ["2026-03", {"Циркон 6*2,5": 1, "Циркон 6*1": 2, "Титан 6*3": 4, "Титан 6*2": 2, "Титан 6*1": 1}], ["2026-04", {"Циркон 6*2,5": 2, "Циркон 6*1": 6, "Циркон 6*0,6": 1, "Циркон 3*2,5": 2, "Циркон 3*1": 2, "Титан 6*3": 2, "Титан 6*2": 2, "Титан 6*1": 1}], ["2026-05", {"Циркон 6*1": 5, "Титан 6*3": 1}], ["2026-06", {"Циркон 6*2,5": 1, "Циркон 6*1": 4, "Циркон 3*2,5": 1, "Циркон 3*1": 2, "Титан 6*3": 1, "Титан 6*2": 1, "Титан 6*1": 1}], ["2026-07", {"Циркон 6*1": 3, "Циркон 3*2,5": 1, "Циркон 3*1": 2, "Титан 6*3": 3, "Титан 6*2": 2, "Титан 6*1": 3}], ["2026-08", {"Циркон 6*2,5": 3, "Циркон 6*1": 4, "Циркон 3*2,5": 1, "Циркон 3*1": 1, "Титан 6*3": 2, "Титан 6*2": 1}], ["2026-09", {"Циркон 6*2,5": 1, "Циркон 6*1": 2, "Циркон 3*2,5": 1, "Циркон 3*1": 3, "Титан 6*3": 1, "Титан 6*2": 1, "Титан 6*1": 1}], ["2026-10", {"Циркон 6*2,5": 3, "Циркон 6*1": 3, "Циркон 3*2,5": 2, "Циркон 3*1": 2, "Титан 6*3": 1, "Титан 6*2": 1, "Титан 6*1": 1}]]};
+const PAL = ["#14b8a6","#60a5fa","#f0a35e","#a78bfa","#f472b6","#5eead4","#facc15","#94a3b8"];
+const kinds = Object.keys(D.kinds);
+const color = k => PAL[kinds.indexOf(k) % PAL.length];
+const isTi = k => k.toLowerCase().startsWith("титан");
+const fix = () => document.getElementById("fix").checked;
+const hrs = k => D.kinds[k].hours.map(h => (fix() && isTi(k) && h > 200) ? h/60 : h).sort((a,b)=>a-b);
+const q = (a,p) => { const i=(a.length-1)*p, lo=Math.floor(i), hi=Math.ceil(i); return a[lo]+(a[hi]-a[lo])*(i-lo); };
+const f1 = x => (Math.round(x*10)/10).toString().replace(".", ",").replace(/,0$/,"");
+const monthsAll = D.months.map(m=>m[0]);
+const last12 = D.months.slice(-12);
+const cnt = (k, list) => list.reduce((s,[,c])=>s+(c[k]||0),0);
+const MN = ["січ","лют","бер","кві","тра","чер","лип","сер","вер","жов","лис","гру"];
+const ml = m => MN[+m.slice(5)-1] + (m.slice(5)==="01" ? " "+m.slice(2,4) : "");
+
+function stats(k){ const a=hrs(k); const med=q(a,.5); return {a, med, p10:q(a,.1), p90:q(a,.9), early:a.filter(h=>h<med/2).length}; }
+
+function renderA(){
+  const el=document.getElementById("a-res"); el.innerHTML="";
+  kinds.forEach(k=>{
+    const s=stats(k); const max=Math.max(...s.a)*1.05; const x=h=>(h/max*100).toFixed(2)+"%";
+    el.insertAdjacentHTML("beforeend", `<div class="nm">${k}<small>${s.a.length} замін</small></div>
+     <div><div class="strip"><div class="box" style="left:${x(s.p10)};width:calc(${x(s.p90)} - ${x(s.p10)})"></div>
+      ${s.a.map(h=>`<i class="${h<s.med/2?'early':''}" style="left:${x(h)}" title="${f1(h)} год"></i>`).join("")}
+      <div class="med" style="left:${x(s.med)}"></div></div>
+      <div class="axis">${[0,.25,.5,.75,1].map(t=>`<span style="left:${t*100}%">${Math.round(max*t)}</span>`).join("")}</div></div>
+     <div class="figs"><span>медіана <b>${f1(s.med)}</b></span><span>звичайно <b>${f1(s.p10)}–${f1(s.p90)}</b></span>${s.early?`<span class="tag warn">ранніх ${s.early}</span>`:''}</div>
+     <div class="mchips">${Object.entries(D.kinds[k].machines).filter(([m])=>m!=="-").slice(0,5).map(([m,[n,md]])=>`<span class="chip">${m} <b>${n} · ${f1((fix()&&isTi(k)&&md>200)?md/60:md)} год</b></span>`).join("")}</div>`);
+  });
+  const leg=document.getElementById("a-leg"); leg.innerHTML=kinds.map(k=>`<span><i style="background:${color(k)}"></i>${k}</span>`).join("");
+  const top=Math.max(...D.months.map(([,c])=>Object.values(c).reduce((a,b)=>a+b,0)));
+  document.getElementById("a-bars").innerHTML=D.months.map(([m,c])=>{const tot=Object.values(c).reduce((a,b)=>a+b,0);
+    return `<div class="col" style="height:100%" title="${m}: ${tot}"><span class="n">${tot||''}</span>${kinds.filter(k=>c[k]).map(k=>`<b style="height:${c[k]/top*130}px;background:${color(k)}"></b>`).join("")}</div>`}).join("");
+  document.getElementById("a-lab").innerHTML=D.months.map(([m])=>`<span>${ml(m)}</span>`).join("");
+}
+
+function renderB(){
+  const max=Math.max(...kinds.map(k=>stats(k).p90))*1.05;
+  document.getElementById("b-rows").innerHTML=kinds.map(k=>{const s=stats(k); const n12=cnt(k,last12);
+    const sm=Math.max(1,...D.months.map(([,c])=>c[k]||0));
+    return `<tr><td><b>${k}</b></td><td class="r mono">${n12}</td><td class="r mono">${f1(n12/12)}</td><td class="r mono"><b>${f1(s.med)}</b></td>
+     <td><div class="rng"><b style="left:${s.p10/max*100}%;width:${(s.p90-s.p10)/max*100}%"></b><i style="left:${s.med/max*100}%"></i></div><span class="dim mono" style="font-size:11px">${f1(s.p10)}–${f1(s.p90)}</span></td>
+     <td class="r">${s.early?`<span class="tag warn">${s.early} · ${Math.round(s.early/s.a.length*100)}%</span>`:'<span class="dim">—</span>'}</td>
+     <td><div class="spark">${D.months.map(([,c])=>`<b style="height:${(c[k]||0)/sm*100}%"></b>`).join("")}</div></td></tr>`}).join("");
+}
+
+function renderC(){
+  const tot=l=>l.reduce((s,[,c])=>s+Object.values(c).reduce((a,b)=>a+b,0),0);
+  const thisM=D.months[D.months.length-1], prev3=D.months.slice(-4,-1);
+  const avg3=tot(prev3)/3, now=tot([thisM]);
+  const top=kinds.map(k=>[k,cnt(k,last12)]).sort((a,b)=>b[1]-a[1])[0];
+  const zr=stats("Циркон 6*1");
+  const early=kinds.reduce((s,k)=>s+stats(k).early,0), all=kinds.reduce((s,k)=>s+stats(k).a.length,0);
+  document.getElementById("c-kpi").innerHTML=`
+   <div class="card kpi"><div class="l">Фрез за ${ml(thisM[0])} ${thisM[0].slice(0,4)} (останній місяць у таблиці)</div><div class="kv">${now}</div><div class="s ${now>avg3?'up':'down'}">${now>avg3?'▲':'▼'} проти ${f1(avg3)} в середньому за 3 міс</div></div>
+   <div class="card kpi"><div class="l">За 12 місяців</div><div class="kv">${tot(last12)}</div><div class="s">≈ ${f1(tot(last12)/12)} на місяць</div></div>
+   <div class="card kpi"><div class="l">Найчастіше міняють</div><div class="kv" style="font-size:20px">${top[0]}</div><div class="s">${top[1]} за 12 міс</div></div>
+   <div class="card kpi"><div class="l">Ранні заміни</div><div class="kv">${Math.round(early/all*100)}%</div><div class="s">${early} з ${all} — менше половини звичайного ресурсу</div></div>`;
+  const ms=D.months.slice(-12), mx=Math.max(1,...kinds.flatMap(k=>ms.map(([,c])=>c[k]||0)));
+  let h=`<div class="h"></div>`+ms.map(([m])=>`<div class="h top">${ml(m)}</div>`).join("");
+  kinds.forEach(k=>{h+=`<div class="h">${k}</div>`+ms.map(([,c])=>{const v=c[k]||0;return `<div class="c" style="background:${v?`rgba(20,184,166,${.12+.75*v/mx})`:'rgba(143,163,187,.05)'}">${v||''}</div>`}).join("")});
+  const heat=document.getElementById("c-heat"); heat.style.gridTemplateColumns=`110px repeat(${ms.length},minmax(0,1fr))`; heat.innerHTML=h;
+  const meds=kinds.map(k=>[k,stats(k).med]); const mm=Math.max(...meds.map(x=>x[1]));
+  document.getElementById("c-res").innerHTML=meds.sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="hbar"><span>${k}</span><div class="b"><b style="width:${v/mm*100}%"></b></div><span class="mono r">${f1(v)} год</span></div>`).join("");
+}
+function render(){renderA();renderB();renderC();}
+document.querySelectorAll(".switch button").forEach(b=>b.onclick=()=>{document.querySelectorAll(".switch button").forEach(x=>x.classList.toggle("on",x===b));document.querySelectorAll(".v").forEach(v=>v.classList.toggle("on",v.id==="v-"+b.dataset.v));});
+document.getElementById("fix").onchange=render;
+render();
+</script></body></html>

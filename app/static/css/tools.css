@@ -106,3 +106,46 @@ main.fr{max-width:1440px;margin:0 auto;padding:18px 22px 48px;display:flex;flex-
   .fr-form{position:static}
   .fr-prow{grid-template-columns:1fr 1fr}
 }
+
+/* ── Статистика (варіант A, design/tools-stats-variants.html) ── */
+.fr{--fr-k0:var(--accent);--fr-k1:var(--color-email);--fr-k2:var(--sig);--fr-k3:var(--mat-pmma);
+  --fr-k4:var(--mat-ti);--fr-k5:var(--hold-ink);--fr-k6:var(--accent-c);--fr-k7:var(--ink-3)}
+.fr-k0{background:var(--fr-k0)} .fr-k1{background:var(--fr-k1)} .fr-k2{background:var(--fr-k2)} .fr-k3{background:var(--fr-k3)}
+.fr-k4{background:var(--fr-k4)} .fr-k5{background:var(--fr-k5)} .fr-k6{background:var(--fr-k6)} .fr-k7{background:var(--fr-k7)}
+.fr-stats{display:flex;flex-direction:column;gap:14px;min-width:0}
+.fr-sbox{padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.fr-sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px;vertical-align:-1px}
+.fr-tag.fr-warn{color:var(--warn);background:rgba(var(--warn-rgb),.12)}
+.fr-chip.fr-chip-static{cursor:default}
+.fr-chip b{font-weight:500;color:var(--ink-3);margin-left:4px}
+.fr-dot-early{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn);vertical-align:0}
+.fr-res{display:grid;grid-template-columns:170px minmax(0,1fr) 250px;gap:4px 18px;align-items:center}
+.fr-res-nm{font-weight:700;color:var(--ink)}
+.fr-res-nm small{display:block;font:500 var(--fs-0) var(--font-mono);color:var(--ink-3);margin-left:17px}
+.fr-res-plot{min-width:0}
+.fr-strip{position:relative;height:30px;border-bottom:1px solid var(--line)}
+.fr-strip-box{position:absolute;top:7px;height:16px;background:rgba(var(--accent-base-rgb),.12);border:1px solid rgba(var(--accent-base-rgb),.38);border-radius:4px}
+.fr-strip-med{position:absolute;top:3px;height:24px;width:2px;background:var(--accent);transform:translateX(-1px)}
+.fr-strip i{position:absolute;top:12px;width:5px;height:5px;border-radius:50%;background:var(--ink-3);opacity:.7;transform:translateX(-50%)}
+.fr-strip i.is-early{background:var(--warn);opacity:1}
+.fr-axis{position:relative;height:16px;font:var(--fs-0) var(--font-mono);color:var(--ink-3)}
+.fr-axis span{position:absolute;transform:translateX(-50%)}
+.fr-axis span:first-child{transform:none} .fr-axis span:last-child{transform:translateX(-100%)}
+.fr-res-figs{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:var(--fs-1);color:var(--ink-2);align-items:baseline}
+.fr-res-figs b{font:600 var(--fs-4) var(--font-mono);color:var(--ink)}
+.fr-res-mach{grid-column:2/4;display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+.fr-legend{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:var(--fs-1);color:var(--ink-2)}
+.fr-mbars{display:flex;align-items:stretch;gap:4px;height:170px}
+.fr-mcol{flex:1;min-width:0;display:flex;flex-direction:column-reverse;gap:1px;position:relative}
+.fr-mcol b{display:block;border-radius:2px;flex:none}
+.fr-mcol-n{flex:none;text-align:center;line-height:1.3;font:var(--fs-0) var(--font-mono);color:var(--ink-3)}
+.fr-mlab{display:flex;gap:4px;font:var(--fs-0) var(--font-mono);color:var(--ink-3)}
+.fr-mlab span{flex:1;min-width:0;text-align:center;overflow:hidden;white-space:nowrap}
+@media (max-width:1100px){
+  .fr-res{grid-template-columns:1fr}
+  .fr-res-mach{grid-column:auto}
+}
+/* Сторінка керівниці на табло 8010 (furnace_board, tools_board.html) */
+.fr-public{max-width:1240px}
+.fr-public .fr-head{border-bottom:0}
+.fr-public .fr-head p{margin:0 0 12px;color:var(--ink-3);font-size:var(--fs-1)}
