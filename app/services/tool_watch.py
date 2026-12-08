@@ -14,14 +14,24 @@ SmartControl тримає лише ПОТОЧНИЙ стан гнізд (`ToolPl
 фрезу, що ріже).
 
 Верстати — за налаштуванням `tool_watch_machines` (підрядки назв через
-кому); без нього лише 250i-Sec (власник: «спочатку на 250sec, потім на
-інших»).
+кому, `none` — жодного); без нього всі фрезерні (150/250/350): власник
+08.12.26 оновив агентів на старих і хоче читати всі.
+
+Два джерела (`source_of`): нові CORiTEC (250i/150i) — база SmartControl;
+старі RemiCORE — `ToolProperties.INI` (власник 08.12.26: «на старих remote
+теж потрібно читати»). У INI гніздо = T-номер секції, `run_hours` =
+`ActRunTime`, `service_life` = `MaxRunTime`; падіння `ActRunTime` —
+скидання лічильника (`counter_reset`), тобто заміна.
+
+Що з подіями робити (записати заміну, підказати, пропустити) — не тут, а в
+`tool_changes.record_events`.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any, Callable, Optional
@@ -36,7 +46,12 @@ from app.services import machine_files
 logger = logging.getLogger(__name__)
 
 SETTING_KEY = "tool_watch_machines"
-DEFAULT_MACHINES = ("250i-sec",)
+# Без налаштування — усі фрезерні верстати (Sisma — 3D-друк, не фрези).
+DEFAULT_MACHINES = ("150", "250", "350")
+NONE_WORD = "none"
+INI_PATH = r"C:\CNCWorkbench\Control\Toolchange\TchUni\ToolProperties.INI"
+# Лічильник INI — секунди; падіння менше хвилини — округлення, не скидання.
+RESET_DROP_HOURS = 1 / 60
 INTERVAL_SECONDS = 300.0
 # Довжина «плаває» на мікрони при кожному вимірюванні; нова фреза — на міліметри.
 LENGTH_JUMP_UM = 100.0
@@ -55,6 +70,7 @@ class Slot:
     service_life: Optional[float]
     remaining: Optional[float]
     length_um: Optional[float]
+    run_hours: Optional[float] = None
 
 
 def _rows(data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -146,10 +162,66 @@ def fetch_slots(machine_id: int, target: Any, now_ts: float) -> dict[int, Slot]:
     return parse_slots(_all_rows(target, "ToolPlaces"), _all_rows(target, "ToolPlaceTools"), names)
 
 
+_SECTION = re.compile(r"^\[ToolProperties_Tool(\d+)\]\s*$", re.IGNORECASE)
+_KEY = re.compile(r"^\s*([A-Za-z0-9]+)\s*=\s*(.*?)\s*$")
+
+
+def _hms_hours(value: str) -> Optional[float]:
+    """`57:23:31` → 57.39 год; порожньо чи сміття — None."""
+    parts = value.strip().split(":")
+    if len(parts) != 3 or not all(p.strip().isdigit() for p in parts):
+        return None
+    h, m, sec = (int(p) for p in parts)
+    return round(h + m / 60 + sec / 3600, 4)
+
+
+def parse_ini(text: str) -> dict[int, Slot]:
+    """Гнізда з `ToolProperties.INI` старого RemiCORE. Беремо лише секції,
+    де є хоч щось про фрезу (опис, лічильник чи ресурс): решта зі 128 —
+    порожні заготовки."""
+    sections: dict[int, dict[str, str]] = {}
+    current: Optional[dict[str, str]] = None
+    for line in text.splitlines():
+        head = _SECTION.match(line)
+        if head:
+            current = sections.setdefault(int(head.group(1)), {})
+            continue
+        if line.lstrip().startswith("["):
+            current = None
+            continue
+        kv = _KEY.match(line)
+        if current is not None and kv:
+            current[kv.group(1).lower()] = kv.group(2)
+    slots: dict[int, Slot] = {}
+    for number, keys in sections.items():
+        desc = keys.get("tooldescription", "").strip()
+        run = _hms_hours(keys.get("actruntime", ""))
+        life = _hms_hours(keys.get("maxruntime", ""))
+        if not desc and not run and not life:
+            continue
+        slots[number] = Slot(
+            place=number, sc_row_id=None, tool_id=number, tool_names=desc[:80],
+            condition=_int(keys.get("errstatusflag")), service_life=life,
+            remaining=None, length_um=None, run_hours=run if run is not None else 0.0,
+        )
+    return slots
+
+
+def fetch_ini_slots(target: Any) -> dict[int, Slot]:
+    return parse_ini(machine_files.read_text(target, INI_PATH))
+
+
+def source_of(name: str) -> str:
+    """`sc` — новий CORiTEC з базою SmartControl, `ini` — старий RemiCORE."""
+    return "sc" if re.search(r"(?:^|[^0-9])(?:250|150)i", name, re.IGNORECASE) else "ini"
+
+
 def signs(before: Slot, after: Slot) -> list[str]:
     """Ознаки можливої заміни між двома знімками гнізда. Порожньо — нічого
     вартого уваги (знос, дрібна зміна довжини)."""
     out: list[str] = []
+    if before.run_hours is not None or after.run_hours is not None:
+        return _ini_signs(before, after)
     if before.sc_row_id is None and after.sc_row_id is not None:
         return ["filled"]
     if before.sc_row_id is not None and after.sc_row_id is None:
@@ -171,9 +243,23 @@ def signs(before: Slot, after: Slot) -> list[str]:
     return out
 
 
+def _ini_signs(before: Slot, after: Slot) -> list[str]:
+    """INI: заміна = лічильник упав. Інший опис у тому ж T — фрезу іншого
+    типу поставили в це гніздо (підказка, не обов'язково заміна)."""
+    out: list[str] = []
+    if (before.run_hours is not None and after.run_hours is not None
+            and before.run_hours - after.run_hours >= RESET_DROP_HOURS):
+        out.append("counter_reset")
+    if before.tool_names and after.tool_names and before.tool_names != after.tool_names:
+        out.append("tool")
+    if before.service_life != after.service_life:
+        out.append("service_life")
+    return out
+
+
 def _slot_of(row: MachineToolSlot) -> Slot:
     return Slot(row.place, row.sc_row_id, row.tool_id, row.tool_names or "", row.condition,
-                row.service_life, row.remaining, row.length_um)
+                row.service_life, row.remaining, row.length_um, row.run_hours)
 
 
 def _dump(slot: Slot) -> str:
@@ -220,7 +306,9 @@ def _fields(slot: Slot) -> dict[str, Any]:
 def watched(db: Session, machines: list[Any]) -> list[Any]:
     from app.settings_store import get_setting
 
-    raw = get_setting(db, SETTING_KEY)
+    raw = (get_setting(db, SETTING_KEY) or "").strip()
+    if raw.lower() == NONE_WORD:
+        return []
     wanted = [w.strip().lower() for w in (raw.split(",") if raw else DEFAULT_MACHINES) if w.strip()]
     return [m for m in machines if m.enabled and any(w in m.name.lower() for w in wanted)]
 
@@ -233,6 +321,7 @@ def run_once(session_factory: Callable[[], Session], *, now: Optional[datetime] 
     годину на верстат): знімок наступного проходу покаже різницю сам."""
     import time
 
+    from app.services import tool_changes
     from app.services.machines import list_machines, target_of
 
     total = 0
@@ -243,7 +332,10 @@ def run_once(session_factory: Callable[[], Session], *, now: Optional[datetime] 
         if not getattr(target, "is_agent", False):
             continue
         try:
-            slots = fetch_slots(machine_id, target, now_ts if now_ts is not None else time.time())
+            if source_of(name) == "ini":
+                slots = fetch_ini_slots(target)
+            else:
+                slots = fetch_slots(machine_id, target, now_ts if now_ts is not None else time.time())
         except machine_files.AgentError as exc:
             skipped = log_throttle.due(f"tool_watch:{machine_id}")
             if skipped is not None:
@@ -254,6 +346,7 @@ def run_once(session_factory: Callable[[], Session], *, now: Optional[datetime] 
         log_throttle.clear(f"tool_watch:{machine_id}")
         with session_factory() as db:
             events = observe(db, machine_id, slots, now or datetime.now())
+            tool_changes.record_events(db, machine_id, events)
         for event in events:
             if event.kind != "baseline":
                 logger.info("Фрези %s: гніздо %s — %s", name, event.place, event.kind)

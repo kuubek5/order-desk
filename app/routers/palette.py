@@ -64,6 +64,8 @@ COMMANDS: list[dict] = [
      "keywords": "machines verstaty фрезери imes icore", "admin": False},
     {"label": "Нові диски", "group": "Цех", "href": "/discs",
      "keywords": "discs dysky заготовки blk склад замовлення фрези cam", "admin": False},
+    {"label": "Фрези", "group": "Цех", "href": "/tools",
+     "keywords": "tools frezy фрези заміна інструмент лічильник години знос", "admin": False},
     # Обладнання видається поіменно (рівні в `services/equipment.py`), а
     # палітра знає лише роль — тому тут лише адміну; решта, кому відкрито,
     # бачить пункт у рейці.

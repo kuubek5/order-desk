@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Фрези — варіанти екрана</title>
+<link rel="stylesheet" href="../app/static/css/fonts.css">
+<style>
+/* Макет екрана «Фрези» (08.12.26). Дані — справжня вкладка «2026» таблиці «Фрезы»;
+   рядки «з верстата» і стан гнізд — ПРИКЛАД (Loader — справжній ToolProperties.INI 08.12). */
+:root{
+  --bg:#0d1117; --grid:rgba(45,212,191,.05); --card:#161d27; --card2:#1b2431; --line:#222c3a; --line2:#2c3949;
+  --text:#e8eff7; --muted:#8fa3bb; --dim:#5f7187;
+  --accent:#14b8a6; --accent-soft:rgba(20,184,166,.12); --ok:#5eead4; --warn:#f0a35e; --warn-soft:rgba(240,163,94,.12);
+  --bad:#f87171; --bad-soft:rgba(248,113,113,.10); --blue:#60a5fa; --blue-soft:rgba(96,165,250,.12);
+  --display:'Golos Text',system-ui,sans-serif; --mono:'JetBrains Mono',ui-monospace,monospace; --r:10px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--display)}
+body{background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:32px 32px}
+.mono{font-family:var(--mono);font-size:12.5px} .muted{color:var(--muted)} .dim{color:var(--dim)}
+.switch{position:sticky;top:0;z-index:5;display:flex;gap:6px;align-items:center;padding:10px 22px;background:#0a0e14;border-bottom:1px solid var(--line)}
+.switch b{margin-right:10px;color:var(--muted);font-weight:600}
+.switch button{border:1px solid var(--line2);background:var(--card);color:var(--muted);border-radius:999px;padding:5px 14px;font:600 13px var(--display);cursor:pointer}
+.switch button.on{color:var(--text);border-color:rgba(20,184,166,.55);background:var(--accent-soft)}
+.switch .note{margin-left:auto;font-size:12px;color:var(--dim)}
+.v{display:none} .v.on{display:block}
+.top{display:flex;align-items:center;gap:14px;padding:16px 22px 12px;flex-wrap:wrap}
+.top h1{font-size:26px;font-weight:850;letter-spacing:-.02em;margin:0}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding:0 22px}
+.tabs a{padding:9px 14px;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent;font-weight:600;cursor:default}
+.tabs a.on{color:var(--text);border-color:var(--accent)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line2);border-radius:999px;padding:4px 11px;font-size:12.5px;color:var(--muted);background:var(--card);cursor:pointer;user-select:none}
+.chip.on{color:var(--text);border-color:rgba(20,184,166,.5);background:var(--accent-soft)}
+.chip b{font-family:var(--mono);font-weight:500;color:var(--dim);margin-left:4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
+.btn{display:inline-flex;align-items:center;gap:7px;border-radius:8px;padding:7px 13px;font:600 13px var(--display);border:1px solid var(--line2);background:var(--card2);color:var(--text);cursor:pointer}
+.btn.apex{background:var(--accent);color:#04201d;border-color:var(--accent)}
+.tag{font-size:11px;border-radius:5px;padding:1px 6px;font-family:var(--mono);white-space:nowrap}
+.tag.auto{color:var(--blue);background:var(--blue-soft)} .tag.warn{color:var(--warn);background:var(--warn-soft)} .tag.dim{color:var(--dim);background:rgba(143,163,187,.08)}
+.tag.ok{color:var(--ok);background:rgba(94,234,212,.08)} .tag.bad{color:var(--bad);background:var(--bad-soft)}
+input,select{font:13px var(--display);color:var(--text);background:var(--card2);border:1px solid var(--line2);border-radius:7px;padding:7px 9px;width:100%}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.wrap{padding:18px 22px 40px}
+.hint{font-size:12px;color:var(--dim);margin-top:6px}
+
+/* ---------- A ---------- */
+.a-lay{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px}
+.a-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.a-blk{padding:14px 16px}
+.a-blk h3{margin:0;font-size:17px;font-weight:800;display:flex;justify-content:space-between;align-items:baseline}
+.a-blk h3 small{font:500 12px var(--mono);color:var(--dim)}
+.a-stat{display:flex;gap:16px;margin:6px 0 10px;font-size:12.5px;color:var(--muted)}
+.a-stat b{color:var(--text);font:600 15px var(--mono)}
+.spark{display:flex;align-items:flex-end;gap:3px;height:42px;margin-bottom:10px;position:relative}
+.spark i{flex:1;max-width:14px;border-radius:2px 2px 0 0;background:rgba(20,184,166,.55)}
+.spark i.hi{background:var(--warn)} .spark i.lo{background:#64748b}
+.spark .avg{position:absolute;left:0;right:0;border-top:1px dashed rgba(232,239,247,.35)}
+.a-rows{display:grid;grid-template-columns:auto auto 1fr auto;gap:3px 12px;font-size:13px}
+.a-rows span:nth-child(4n+2){font-family:var(--mono);text-align:right}
+.a-form{padding:16px;position:sticky;top:60px;display:flex;flex-direction:column;gap:10px;align-self:start}
+.a-form h3{margin:0;font-size:16px}
+.a-empty{opacity:.55}
+
+/* ---------- B ---------- */
+.b-lay{display:grid;grid-template-columns:280px minmax(0,1fr);gap:18px}
+.b-list{padding:8px}
+.b-it{display:grid;grid-template-columns:1fr auto;gap:0 10px;padding:9px 10px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+.b-it:hover{background:var(--card2)}
+.b-it.on{background:var(--card2);border-color:var(--line2);box-shadow:inset 3px 0 0 var(--accent)}
+.b-it .n{font-weight:650} .b-it .m{font-size:12px;color:var(--muted)}
+.b-it .x{grid-row:1/3;grid-column:2;text-align:right;font:600 15px var(--mono);align-self:center}
+.b-it .x small{display:block;font-size:11px;color:var(--dim);font-weight:400}
+.b-grp{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:12px 10px 4px}
+.b-head{display:flex;align-items:flex-end;gap:24px;padding:16px 18px}
+.b-head h2{margin:0;font-size:30px;font-weight:850;letter-spacing:-.02em}
+.b-kpi{font-size:12px;color:var(--muted)} .b-kpi b{display:block;font:700 22px var(--mono);color:var(--text)}
+.chart{padding:14px 18px 8px;margin-top:14px}
+.bars{display:flex;align-items:flex-end;gap:5px;height:170px;position:relative;border-bottom:1px solid var(--line2)}
+.bars .b{flex:1;max-width:26px;border-radius:3px 3px 0 0;position:relative}
+.bars .b span{position:absolute;top:-17px;left:50%;transform:translateX(-50%);font:10.5px var(--mono);color:var(--muted)}
+.bars .avg{position:absolute;left:0;right:0;border-top:1px dashed rgba(232,239,247,.45)}
+.bars .avg em{position:absolute;right:0;top:-17px;font:11px var(--mono);color:var(--muted);font-style:normal}
+.xl{display:flex;gap:5px;margin-top:4px}
+.xl span{flex:1;max-width:26px;font:9.5px var(--mono);color:var(--dim);text-align:center;writing-mode:vertical-rl;transform:rotate(180deg);height:40px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-weight:600;color:var(--dim);font-size:12px;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:7px 10px;border-bottom:1px solid var(--line)}
+td.num{font-family:var(--mono);text-align:right}
+tr.new td{background:rgba(20,184,166,.06)}
+tr.auto td{background:rgba(96,165,250,.05)}
+
+/* ---------- C ---------- */
+.c-mach{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+.c-m{padding:14px 16px}
+.c-m h3{margin:0 0 2px;font-size:17px;font-weight:800;display:flex;justify-content:space-between;align-items:center}
+.slot{display:grid;grid-template-columns:28px 1fr 92px 54px;gap:8px;align-items:center;padding:5px 0;border-top:1px solid var(--line);font-size:12.5px}
+.slot:first-of-type{border-top:0}
+.slot .p{font:600 12px var(--mono);color:var(--dim)}
+.meter{height:7px;border-radius:4px;background:#0f151d;overflow:hidden;border:1px solid var(--line)}
+.meter i{display:block;height:100%;background:var(--accent)}
+.meter i.warn{background:var(--warn)} .meter i.bad{background:var(--bad)}
+.slot .h{font:12px var(--mono);text-align:right;color:var(--muted)}
+.c-lay{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;margin-top:18px}
+.feed{padding:6px 14px}
+.ev{display:grid;grid-template-columns:86px 1fr auto;gap:2px 12px;padding:9px 0;border-top:1px solid var(--line);align-items:center}
+.ev:first-child{border-top:0}
+.ev .d{font:12px var(--mono);color:var(--muted)}
+.ev .t{font-weight:650}
+.ev .s{grid-column:2;font-size:12px;color:var(--muted)}
+.ev .r{grid-row:1/3;grid-column:3;text-align:right;font:600 15px var(--mono)}
+.ev .r small{display:block;font:400 11px var(--display);color:var(--dim)}
+.sum{padding:12px 14px}
+.sum .row{display:grid;grid-template-columns:1fr 44px 52px;gap:8px;padding:5px 0;border-top:1px solid var(--line);font-size:13px}
+.sum .row:first-of-type{border-top:0}
+.sum .row span+span{font-family:var(--mono);text-align:right}
+.qbar{display:grid;grid-template-columns:1.4fr 1.1fr .8fr .7fr .7fr auto;gap:8px;align-items:end;padding:12px 14px;margin-top:14px}
+
+/* ---------- S (налаштування) ---------- */
+.s-lay{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px}
+.s-sec{padding:16px 18px}
+.s-sec h3{margin:0 0 4px;font-size:16px}
+.s-sec p{margin:0 0 12px;font-size:12.5px;color:var(--muted)}
+.tg{width:34px;height:19px;border-radius:999px;background:var(--line2);position:relative;flex:none;cursor:pointer}
+.tg::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--muted);transition:.15s}
+.tg.on{background:var(--accent)} .tg.on::after{left:17px;background:#04201d}
+.mrow{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
+.mrow:first-of-type{border-top:0}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:7px;overflow:hidden}
+.seg span{padding:3px 9px;font-size:12px;color:var(--muted);cursor:pointer}
+.seg span.on{background:var(--accent-soft);color:var(--text)}
+.rrow{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.rrow:first-of-type{border-top:0}
+.rrow small{display:block;color:var(--dim);font-size:11.5px}
+</style>
+</head>
+<body>
+<div class="switch">
+  <b>Фрези — варіант:</b>
+  <button data-v="A" class="on">A · Блоки, як у таблиці</button>
+  <button data-v="B">B · Тип і його історія</button>
+  <button data-v="C">C · Верстати зараз + журнал</button>
+  <button data-v="S">Налаштування (спільне)</button>
+  <span class="note">дані — вкладка «2026» таблиці; синє «з верстата» — приклад</span>
+</div>
+
+<!-- ================= A ================= -->
+<section class="v on" id="vA">
+  <div class="top"><h1>Фрези</h1>
+    <div class="chips" id="aMach"></div>
+    <div class="chips" style="margin-left:auto"><span class="chip">30 днів</span><span class="chip on">2026</span><span class="chip">усе</span></div>
+  </div>
+  <div class="tabs"><a class="on">Облік</a><a>Налаштування</a></div>
+  <div class="wrap"><div class="a-lay">
+    <div class="a-grid" id="aGrid"></div>
+    <form class="card a-form" onsubmit="return false">
+      <h3>Ввести заміну</h3>
+      <label class="f">Тип фрези<select id="aType"></select></label>
+      <label class="f">Верстат<select id="aM"></select></label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <label class="f">Дата<input value="08.12.26" class="mono"></label>
+        <label class="f">Години (лічильник)<input placeholder="напр. 72" class="mono"></label>
+      </div>
+      <label class="f">Оператор<input value="St"></label>
+      <label class="f">Примітка<input placeholder="pmma, зламалась…"></label>
+      <button class="btn apex">Записати</button>
+      <div class="hint">Sec, Tolik, Olejka, Loader записуються самі — тут вони з'являться з позначкою <span class="tag auto">з верстата</span>.</div>
+    </form>
+  </div></div>
+</section>
+
+<!-- ================= B ================= -->
+<section class="v" id="vB">
+  <div class="top"><h1>Фрези</h1>
+    <div class="chips" style="margin-left:auto"><span class="chip">30 днів</span><span class="chip on">2026</span><span class="chip">усе</span></div>
+  </div>
+  <div class="tabs"><a class="on">Облік</a><a>Налаштування</a></div>
+  <div class="wrap"><div class="b-lay">
+    <div class="card b-list" id="bList"></div>
+    <div>
+      <div class="card b-head" id="bHead"></div>
+      <div class="card chart"><div class="bars" id="bBars"></div><div class="xl" id="bX"></div><div class="legend" id="bLeg"></div></div>
+      <div class="card" style="margin-top:14px">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px 4px"><b>Заміни</b><button class="btn" id="bAdd">+ Ввести заміну</button></div>
+        <table><thead><tr><th>Дата</th><th style="text-align:right">Години</th><th>Верстат</th><th>Оператор</th><th></th></tr></thead><tbody id="bRows"></tbody></table>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- ================= C ================= -->
+<section class="v" id="vC">
+  <div class="top"><h1>Фрези</h1><span class="muted">що стоїть у верстатах зараз і всі заміни підряд</span></div>
+  <div class="tabs"><a class="on">Облік</a><a>Налаштування</a></div>
+  <div class="wrap">
+    <div class="c-mach" id="cMach"></div>
+    <form class="card qbar" onsubmit="return false">
+      <label class="f">Тип фрези<select id="cType"></select></label>
+      <label class="f">Верстат<select id="cM"></select></label>
+      <label class="f">Дата<input value="08.12.26" class="mono"></label>
+      <label class="f">Години<input placeholder="72" class="mono"></label>
+      <label class="f">Оператор<input value="St"></label>
+      <button class="btn apex">Записати</button>
+    </form>
+    <div class="c-lay">
+      <div class="card"><div style="display:flex;gap:8px;align-items:center;padding:12px 14px 4px;flex-wrap:wrap"><b style="margin-right:6px">Журнал замін</b><div class="chips" id="cChips"></div></div><div class="feed" id="cFeed"></div></div>
+      <div class="card sum"><b>Середні години, 2026</b><div class="hint" style="margin:2px 0 8px">замін · середнє</div><div id="cSum"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= S ================= -->
+<section class="v" id="vS">
+  <div class="top"><h1>Фрези</h1></div>
+  <div class="tabs"><a>Облік</a><a class="on">Налаштування</a></div>
+  <div class="wrap"><div class="s-lay">
+    <div class="card s-sec">
+      <h3>Верстати під наглядом</h3>
+      <p>Звідки CRM сама бачить заміну. «Ручний» — лише ввід у формі.</p>
+      <div id="sMach"></div>
+    </div>
+    <div class="card s-sec">
+      <h3>Що вважати заміною з верстата</h3>
+      <p>Кожна ознака: записувати сам / лише підказка / не зважати.</p>
+      <div class="rrow"><div>Лічильник скинули (залишок угору / ActRunTime упав)<small>головна ознака</small></div><div class="seg"><span class="on">сам</span><span>підказка</span><span>ні</span></div></div>
+      <div class="rrow"><div>У гнізді новий рядок фрези<small>SmartControl</small></div><div class="seg"><span class="on">сам</span><span>підказка</span><span>ні</span></div></div>
+      <div class="rrow"><div>Інший тип фрези в гнізді<small>SmartControl</small></div><div class="seg"><span>сам</span><span class="on">підказка</span><span>ні</span></div></div>
+      <div class="rrow"><div>Довжина змінилась ≥ 0,1 мм<small>лише підтверджує, сама не заміна</small></div><div class="seg"><span>сам</span><span class="on">підказка</span><span>ні</span></div></div>
+      <div class="rrow"><div>Гніздо спорожніло / заповнилось</div><div class="seg"><span>сам</span><span>підказка</span><span class="on">ні</span></div></div>
+    </div>
+    <div class="card s-sec" style="grid-column:1/-1">
+      <h3>Довідник типів фрез</h3>
+      <p>Тип з таблиці ↔ що пише верстат. Порожньо — ще не зіставлено, такі заміни йдуть у «нерозібрані».</p>
+      <table><thead><tr><th>Тип</th><th>Матеріал</th><th>SmartControl (Sec/Tolik/Olejka)</th><th>RemiCORE (опис у INI)</th><th></th></tr></thead><tbody id="sTypes"></tbody></table>
+    </div>
+    <div class="card s-sec" style="grid-column:1/-1">
+      <h3>Назви верстатів з таблиці</h3>
+      <p>Для перенесення історії: як верстат писали руками. Нерозпізнане — у звіт імпорту, не в базу.</p>
+      <div class="chips" id="sAlias"></div>
+    </div>
+  </div></div>
+</section>
+
+<script>
+const DATA = [{"type": "Циркон 6*2,5", "rows": [["03/01/26", "67", "350B", "St"], ["02,02,26", "71", "250tol", "St"], ["16,02,26", "68", "250tol", "R"], ["24/02/26", "78", "350B", "St"], ["28,02,26", "69", "250tol", "St"], ["30,03,26", "64", "250tol", "St"], ["08/04/26", "72", "350boris", "R"], ["22/04/26", "53", "350L", "St"], ["07/06/26", "48", "350BOR", "R"], ["11/08/26", "83", "350B", "St"], ["14/08/26", "72", "350L", "St"], ["17/08/06", "82", "250tol", "St"], ["29/9/26", "120", "250tol(pmma)", "St"], ["22/10/26", "80", "250tol", "R"], ["28/10/26", "75", "250new", "R"], ["30,10,26", "87", "250tol", "St"]]}, {"type": "Циркон 6*1", "rows": [["03/01/26", "83", "350B", "St"], ["19/01/26", "66", "250tol", "R"], ["02,02,26", "69", "250tol", "St"], ["02,02,26", "62", "250Sec", "St"], ["06/02/26", "87", "350B", "St"], ["16,02,26", "58", "250tol", "R"], ["24/02/26", "73", "250tol", "St"], ["24/02/26", "91", "350B", "St"], ["08,03,26", "74", "350L", "St"], ["30,03,26", "85", "250Sec", "St"], ["08/04/26", "67", "350boris", "R"], ["08/04/26", "58", "350Loader", "R"], ["13/04/26", "63", "250tol", "St"], ["13/04/26", "72", "250Sec", "St"], ["21/04/26", "52", "250tol", "K"], ["22/04/26", "93", "350L", "St"], ["01,05,26", "76", "250Tol", "R"], ["15/5/26", "93", "350B", "St"], ["26/5/26", "62", "350LOD", "K"], ["26/5/26", "58", "250Sec", "K"], ["30/05/26", "55", "350Tit", "K"], ["01/06/26", "55", "350BOR", "K"], ["07/06/26", "42", "350BOR", "R"], ["23/6/26", "68", "250Sec", "St"], ["23/6/26", "73", "250tol", "St"], ["7/7/26", "84", "350B", "St"], ["7/7/26", "75", "350Loader", "St"], ["25/7/2026", "68", "250tol", "St"], ["11/08/26", "79", "350B", "St"], ["11/08/26", "73", "350t", "St"], ["14/08/26", "68", "350L", "St"], ["17/08/06", "78", "250tol", "St"], ["25,09,26", "86", "250Sec", "St"], ["29/9/26", "98", "250tol(pmma)", "St"], ["22/10/26", "79", "250tol", "R"], ["28/10/26", "81", "250new", "R"], ["30,10,26", "89", "250tol", "St"]]}, {"type": "Циркон 6*0,6", "rows": [["15/04/26", "148", "350boris", "K"]]}, {"type": "Циркон 6*0,3", "rows": []}, {"type": "Циркон 3*2,5", "rows": [["11,02,26", "94", "150Ole(pmma)", "St"], ["24/02/26", "83", "150Ole", "St"], ["22/04/26", "78", "150Ole", "St"], ["22/04/26", "78", "250new", "St"], ["19/06/26", "71", "150Ole", "St"], ["10/07/26", "93", "150Ole(pmma)", "St"], ["17/08/06", "87", "250new", "St"], ["29/9/26", "110", "150Ole(pmma)", "St"], ["22/10/26", "81", "250new", "R"], ["28/10/26", "79", "150Ole", "R"]]}, {"type": "Циркон 3*1,5", "rows": []}, {"type": "Циркон 3*1", "rows": [["06/02/26", "71", "150ole", "St"], ["24/02/26", "87", "150Ole", "St"], ["28,02,26", "97", "250New", "St"], ["22/04/26", "88", "150Ole", "St"], ["22/04/26", "79", "250new", "St"], ["06,06,26", "70", "150Ole", "St"], ["19/06/26", "79", "150Ole", "St"], ["10/07/26", "87", "150Ole(pmma)", "St"], ["26/7/26", "77", "150Ole", "St"], ["17/08/06", "93", "250new", "St"], ["02/09/26", "87", "150Ole", "St"], ["23/09/26", "98", "250new", "St"], ["29/9/26", "99", "150Ole(pmma)", "St"], ["22/10/26", "81", "250new", "R"], ["28/10/26", "79", "150Ole", "R"]]}, {"type": "Циркон 3*0,6", "rows": []}, {"type": "Циркон 3*0,3", "rows": []}, {"type": "Титан 6*3", "rows": [["19,01,26", "18", "350", "R"], ["2/2/26", "12", "350t", "St"], ["5/2/26", "14", "350t", "St"], ["16/02/26", "16", "350t", "R"], ["24/02/26", "17", "350t", "St"], ["05/03/26", "14", "350t", "St"], ["12/03/26", "12", "350t", "St"], ["24/03/26", "15", "350t", "St"], ["30,03,26", "12", "350t", "St"], ["08/04/26", "14", "350t", "R"], ["22/04/26", "16", "350t", "St"], ["27/05/26", "11", "350t", "St"], ["19/06/26", "15", "350t", "St"], ["01/07/26", "12", "350t", "St"], ["11/07/26", "14", "350t", "St"], ["24/07/26", "15", "350t", "St"], ["05/08/26", "13", "350t", "St"], ["27/08/26", "12", "350t", "St"], ["23/09/26", "15", "350t", "St"], ["30,10,26", "19", "350t", "St"]]}, {"type": "Титан 6*2", "rows": [["19,01,26", "8", "350", "R"], ["5/2/26", "11", "350t", "St"], ["16/02/26", "9", "350t", "R"], ["24/02/26", "12", "350t", "St"], ["12/03/26", "13", "350t", "St"], ["24/03/26", "13", "350t", "St"], ["08/04/26", "11", "350t", "R"], ["22/04/26", "12", "350t", "St"], ["19/06/26", "17", "350t", "St"], ["11/07/26", "9", "350t", "St"], ["24/07/26", "14", "350t", "St"], ["27/08/26", "10", "350t", "St"], ["23/09/26", "12", "350t", "St"], ["30,10,26", "16", "350t", "St"]]}, {"type": "Титан 6*1,5", "rows": []}, {"type": "Титан 6*1", "rows": [["19,01,26", "22", "350", "R"], ["06/02/26", "14", "350", "St"], ["24/03/26", "12", "350t", "St"], ["22/04/26", "14", "350t", "St"], ["19/06/26", "16", "350t", "St"], ["01/07/26", "14", "350t", "St"], ["11/07/26", "12", "350t", "St"], ["24/07/26", "11", "350t", "St"], ["23/09/26", "12", "350t", "St"], ["30,10,26", "11", "350t", "St"]]}, {"type": "6x1.5 торцевая", "rows": []}];
+const MACH = [
+  [/250\s*tol/i,"250i-Tolik"],[/250\s*sec/i,"250i-Sec"],[/250\s*new/i,"250-New"],[/150\s*ole/i,"150i-Olejka"],
+  [/350\s*(b|bor|boris)$/i,"350i-Boris"],[/350\s*(l|lod|loader)$/i,"350i Loader"],[/^(350\s*(t|tit|titan)|titan)$/i,"350i_Titan"]
+];
+const COL = {"250i-Tolik":"#14b8a6","250i-Sec":"#60a5fa","250-New":"#a78bfa","150i-Olejka":"#f472b6","350i-Boris":"#f0a35e","350i Loader":"#facc15","350i_Titan":"#94a3b8","?":"#475569"};
+function mach(raw){const pm=/pmma/i.test(raw);const s=raw.replace(/\(?pmma\)?/i,"").replace(/\s+/g," ").trim();
+  for(const [re,n] of MACH) if(re.test(s)) return {n,pm,raw};return {n:"?",pm,raw};}
+function date(raw){const p=raw.split(/[\/.,\-]/).map(x=>x.trim()).filter(Boolean);if(p.length<3)return null;
+  let [d,m,y]=p;y=y.length===4?y.slice(2):y;if(y==="06")y="26";return `${d.padStart(2,"0")}.${m.padStart(2,"0")}.${y}`;}
+const T = DATA.map(t=>({type:t.type,rows:t.rows.map(r=>({d:date(r[0]),h:parseFloat(r[1])||null,m:mach(r[2]),op:r[3]}))}));
+// приклад автоматичних замін (не з таблиці)
+T[1].rows.push({d:"07.12.26",h:71,m:{n:"250i-Sec",pm:false,raw:""},op:"—",auto:"T14 · гніздо 3: залишок 12 → 99"});
+T[4].rows.push({d:"05.12.26",h:83,m:{n:"150i-Olejka",pm:false,raw:""},op:"—",auto:"T9 · гніздо 6: залишок 8 → 99"});
+const avg=a=>{const v=a.filter(x=>x!=null);return v.length?v.reduce((s,x)=>s+x,0)/v.length:null};
+const fmt=x=>x==null?"—":Math.round(x);
+const filled=T.filter(t=>t.rows.length);
+const opts=filled.map(t=>`<option>${t.type}</option>`).join("");
+const mopts=Object.keys(COL).filter(k=>k!=="?").map(k=>`<option>${k}</option>`).join("");
+
+/* A */
+document.getElementById("aMach").innerHTML=`<span class="chip on">усі</span>`+Object.keys(COL).filter(k=>k!=="?").map(k=>`<span class="chip">${k}</span>`).join("");
+document.getElementById("aType").innerHTML=opts;document.getElementById("aM").innerHTML=mopts;
+document.getElementById("aGrid").innerHTML=T.map(t=>{
+  if(!t.rows.length) return `<div class="card a-blk a-empty"><h3>${t.type}<small>0</small></h3><div class="hint">у 2026 замін не було</div></div>`;
+  const a=avg(t.rows.map(r=>r.h)),mx=Math.max(...t.rows.map(r=>r.h||0));
+  const bars=t.rows.map(r=>`<i class="${r.h>a*1.2?'hi':r.h<a*.8?'lo':''}" style="height:${(r.h||0)/mx*100}%" title="${r.d} · ${r.h} год · ${r.m.n}"></i>`).join("");
+  const last=[...t.rows].reverse().slice(0,5).map(r=>`<span class="mono dim">${r.d}</span><span>${fmt(r.h)}</span><span>${r.m.n}${r.m.pm?' <span class="tag dim">pmma</span>':''}${r.auto?' <span class="tag auto">з верстата</span>':''}</span><span class="dim">${r.op}</span>`).join("");
+  return `<div class="card a-blk"><h3>${t.type}<small>${t.rows.length} замін</small></h3>
+    <div class="a-stat"><span>середнє <b>${fmt(a)}</b> год</span><span>остання <b>${t.rows.at(-1).d}</b></span></div>
+    <div class="spark">${bars}<div class="avg" style="bottom:${a/mx*100}%"></div></div>
+    <div class="a-rows">${last}</div></div>`;}).join("");
+
+/* B */
+let cur=0;
+function drawB(){
+  const g=k=>T.map((t,i)=>[t,i]).filter(([t])=>t.type.startsWith(k));
+  const item=([t,i])=>`<div class="b-it ${i===cur?'on':''}" data-i="${i}"><span class="n">${t.type}</span><span class="m">${t.rows.length?`${t.rows.length} замін · остання ${t.rows.at(-1).d}`:'немає замін'}</span><span class="x">${fmt(avg(t.rows.map(r=>r.h)))}<small>сер. год</small></span></div>`;
+  document.getElementById("bList").innerHTML=`<div class="b-grp">Циркон</div>${g("Циркон").map(item).join("")}<div class="b-grp">Титан</div>${g("Титан").map(item).join("")}<div class="b-grp">Інше</div>${g("6x").map(item).join("")}`;
+  const t=T[cur],a=avg(t.rows.map(r=>r.h)),hs=t.rows.map(r=>r.h).filter(x=>x!=null);
+  document.getElementById("bHead").innerHTML=`<div><div class="muted" style="font-size:12px">Тип фрези</div><h2>${t.type}</h2></div>
+    <div class="b-kpi">замін<b>${t.rows.length}</b></div><div class="b-kpi">середнє<b>${fmt(a)}</b></div>
+    <div class="b-kpi">мін / макс<b>${hs.length?Math.min(...hs)+' / '+Math.max(...hs):'—'}</b></div>`;
+  const mx=Math.max(1,...hs);
+  document.getElementById("bBars").innerHTML=t.rows.map(r=>`<div class="b" style="height:${(r.h||0)/mx*92}%;background:${COL[r.m.n]};${r.auto?'outline:2px solid #60a5fa;outline-offset:1px':''}" title="${r.m.raw||r.m.n}"><span>${fmt(r.h)}</span></div>`).join("")+(a?`<div class="avg" style="bottom:${a/mx*92}%"><em>сер. ${fmt(a)}</em></div>`:"");
+  document.getElementById("bX").innerHTML=t.rows.map(r=>`<span>${r.d.slice(0,5)}</span>`).join("");
+  const used=[...new Set(t.rows.map(r=>r.m.n))];
+  document.getElementById("bLeg").innerHTML=used.map(n=>`<span><i style="background:${COL[n]}"></i>${n}</span>`).join("");
+  document.getElementById("bRows").innerHTML=[...t.rows].reverse().map(r=>`<tr class="${r.auto?'auto':''}"><td class="mono">${r.d}</td><td class="num">${fmt(r.h)}</td><td>${r.m.n}${r.m.pm?' <span class="tag dim">pmma</span>':''}</td><td>${r.op}</td><td>${r.auto?`<span class="tag auto">з верстата</span> <span class="dim" style="font-size:12px">${r.auto}</span>`:''}</td></tr>`).join("")||`<tr><td colspan="5" class="dim">У 2026 замін не було</td></tr>`;
+  document.querySelectorAll(".b-it").forEach(e=>e.onclick=()=>{cur=+e.dataset.i;drawB();});
+}
+drawB();
+document.getElementById("bAdd").onclick=()=>{const tb=document.getElementById("bRows");if(tb.querySelector(".new"))return;
+  tb.insertAdjacentHTML("afterbegin",`<tr class="new"><td><input class="mono" value="08.12.26"></td><td><input class="mono" placeholder="год"></td><td><select>${mopts}</select></td><td><input value="St"></td><td><button class="btn apex">Записати</button></td></tr>`);};
+
+/* C */
+const SLOTS={
+ "250i-Sec":{src:"SmartControl",s:[["1","T12 · ПММА 2,5",91,"91 %"],["2","T13 · Циркон 2,5",40,"40 %"],["3","T14 · Циркон 1,0",99,"99 % · нова 07.12"],["4","T16 · Циркон 0,6",18,"18 %"]]},
+ "350i Loader":{src:"ToolProperties.INI",s:[["11","PMMA-Wax 2,5",100-92.8/80*100,"92:50 / 80"],["12","PMMA-Wax 1,0",100-49.7/80*100,"49:40 / 80"],["13","Zr-Al 2,5",100-44.5/60*100,"44:30 / 60"],["14","Zr-Al 1,0",100-42.7/65*100,"42:44 / 65"],["15","Zr-Al-PMMA 0,6",100-96.7/30*100,"96:43 / 30"],["7","CoCr 2,0",100-34.4/10*100,"34:21 / 10"]]},
+ "250i-Tolik":{src:"SmartControl · чекає права",s:null},
+ "350i-Boris":{src:"старий агент · ручний ввід",s:null}
+};
+document.getElementById("cMach").innerHTML=Object.entries(SLOTS).map(([n,m])=>`<div class="card c-m"><h3>${n}<span class="tag ${m.s?'ok':'dim'}">${m.src}</span></h3>
+ ${m.s?m.s.map(([p,t,v,h])=>{const c=v<15?'bad':v<35?'warn':'';return `<div class="slot"><span class="p">${p}</span><span>${t}</span><span class="meter"><i class="${c}" style="width:${Math.max(3,v)}%"></i></span><span class="h">${h}</span></div>`}).join(""):`<div class="hint" style="margin-top:10px">Стан гнізд не читається — заміни вводяться у формі нижче.</div>`}</div>`).join("");
+document.getElementById("cType").innerHTML=opts;document.getElementById("cM").innerHTML=mopts;
+const ALL=filled.flatMap(t=>t.rows.map(r=>({...r,type:t.type})));
+const key=d=>{const [a,b,c]=d.split(".");return c+b+a};
+ALL.sort((x,y)=>key(y.d).localeCompare(key(x.d)));
+let cf="усі";
+function drawC(){
+ document.getElementById("cChips").innerHTML=["усі",...filled.map(t=>t.type)].map(n=>`<span class="chip ${n===cf?'on':''}" data-n="${n}">${n}</span>`).join("");
+ document.getElementById("cFeed").innerHTML=ALL.filter(r=>cf==="усі"||r.type===cf).slice(0,18).map(r=>{
+  const a=avg(T.find(t=>t.type===r.type).rows.map(x=>x.h));const dv=r.h&&a?Math.round((r.h-a)/a*100):0;
+  return `<div class="ev"><span class="d">${r.d}</span><span class="t">${r.type} ${r.auto?'<span class="tag auto">з верстата</span>':''}</span>
+   <span class="s">${r.m.n}${r.m.pm?' · pmma':''} · ${r.op}${r.auto?' · '+r.auto:''}</span>
+   <span class="r">${fmt(r.h)}<small class="${Math.abs(dv)>=20?(dv>0?'':'')+'':''}">${dv>0?'+':''}${dv}% до сер.</small></span></div>`}).join("");
+ document.querySelectorAll("#cChips .chip").forEach(e=>e.onclick=()=>{cf=e.dataset.n;drawC();});
+}
+drawC();
+document.getElementById("cSum").innerHTML=filled.map(t=>`<div class="row"><span>${t.type}</span><span>${t.rows.length}</span><span>${fmt(avg(t.rows.map(r=>r.h)))}</span></div>`).join("");
+
+/* S */
+const SM=[["250i-Sec","SmartControl","on"],["250i-Tolik","SmartControl","on"],["150i-Olejka","SmartControl","on"],["350i Loader","ToolProperties.INI","on"],["350i-Boris","INI · потрібен новий агент",""],["350i_Titan","INI · потрібен новий агент",""],["250-New","INI · потрібен новий агент",""],["250-pmma","INI · потрібен новий агент",""]];
+document.getElementById("sMach").innerHTML=SM.map(([n,s,o])=>`<div class="mrow"><span class="tg ${o}"></span><span><b>${n}</b> <span class="dim" style="font-size:12px">· ${s}</span></span><span class="seg"><span class="${o?'on':''}">авто</span><span class="${o?'':'on'}">ручний</span></span></div>`).join("");
+const TY=[["Циркон 6*2,5","цирконій","T13","2,5mm Zr-Al RADIUS"],["Циркон 6*1","цирконій","T14","1,0mm Zr-Al RADIUS"],["Циркон 6*0,6","цирконій","T16","0,6mm Zr-Al-PMMA-Wax"],["Циркон 3*2,5","цирконій","",""],["Циркон 3*1","цирконій","",""],["Титан 6*3","титан","","3,0mm Ti RADIUS"],["Титан 6*2","титан","","2,0mm Ti RADIUS"],["Титан 6*1","титан","","1,0mm Ti RADIUS"]];
+document.getElementById("sTypes").innerHTML=TY.map(([a,b,c,d])=>`<tr><td><b>${a}</b></td><td class="muted">${b}</td><td class="mono">${c||'<span class="tag warn">не зіставлено</span>'}</td><td class="mono">${d||'<span class="tag warn">не зіставлено</span>'}</td><td><span class="dim">змінити</span></td></tr>`).join("")+`<tr><td colspan="5"><span class="btn">+ Тип фрези</span></td></tr>`;
+const raws=[...new Set(T.flatMap(t=>t.rows.map(r=>r.m.raw)).filter(Boolean))];
+document.getElementById("sAlias").innerHTML=raws.map(r=>{const m=mach(r);return `<span class="chip"><span class="mono">${r}</span> → ${m.n==="?"?'<span class="tag warn">?</span>':m.n}</span>`}).join("");
+
+document.querySelectorAll(".switch button").forEach(b=>b.onclick=()=>{document.querySelectorAll(".switch button").forEach(x=>x.classList.toggle("on",x===b));document.querySelectorAll(".v").forEach(v=>v.classList.toggle("on",v.id==="v"+b.dataset.v));});
+</script>
+</body>
+</html>

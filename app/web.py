@@ -92,6 +92,7 @@ from app.routers.stl import router as stl_router
 from app.routers.shift import router as shift_router
 from app.routers.discs import router as discs_router
 from app.routers.equipment import router as equipment_router
+from app.routers.tools import router as tools_router
 from app.routers.disc_hint import router as disc_hint_router
 from app.routers.material_guard import router as material_guard_router
 from app.routers.furnace_power import router as furnace_power_router
@@ -2110,6 +2111,7 @@ app.include_router(power_router)
 app.include_router(discs_router)
 # Обладнання (01.12.26, EQUIPMENT_BRIEF.md, етап Ф1): паспорти й журнал ТО.
 app.include_router(equipment_router)
+app.include_router(tools_router)
 # Підказка диска в картці листа (12.11.26) — окремий ледачий запит.
 app.include_router(disc_hint_router)
 # Сторож матеріалу (18.11.26): червоні картки «замовлено ≠ фрезерується».

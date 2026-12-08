@@ -1,0 +1,108 @@
+/* «Фрези» (tools.html). Еталон — варіант A макета design/tools-screen-variants.html,
+   обраний власником 08.12.26. Усі класи з префіксом `fr-` (CSS глобальний,
+   CLAUDE.md §15). Кольори лише токенами. */
+
+.fr [hidden]{display:none!important}
+main.fr{max-width:1440px;margin:0 auto;padding:18px 22px 48px;display:flex;flex-direction:column;gap:14px}
+.fr .fr-mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums;font-size:var(--fs-1)}
+.fr .fr-dim{color:var(--ink-2)}
+.fr .fr-r{text-align:right}
+.fr .fr-hint{margin:0;font-size:var(--fs-1);color:var(--ink-3)}
+.fr code{font-family:var(--font-mono);font-size:.92em;background:var(--card-2);padding:1px 6px;border-radius:5px;color:var(--accent-ink)}
+
+/* ── Шапка й вкладки ── */
+.fr-head{display:flex;align-items:flex-end;gap:22px;border-bottom:1px solid var(--line)}
+.fr-head h1{margin:0 0 10px;font-family:var(--font-head);font-size:var(--fs-7);font-weight:850;letter-spacing:-.02em;color:var(--ink)}
+.fr-tabs{display:flex;gap:4px}
+.fr-tabs a{padding:9px 14px;color:var(--ink-2);text-decoration:none;border-bottom:2px solid transparent;font-weight:600}
+.fr-tabs a.is-on{color:var(--ink);border-color:var(--accent)}
+.fr-tabs a:hover{color:var(--ink)}
+
+/* ── Каркас ── */
+.fr-lay{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start}
+.fr-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-card)}
+.fr-card h2{margin:0;font-size:var(--fs-4);font-weight:750;color:var(--ink);display:flex;align-items:center;gap:8px}
+.fr-n{font:500 var(--fs-0) var(--font-mono);color:var(--ink-2);background:var(--card-2);border-radius:999px;padding:1px 7px}
+.fr-ledger{display:flex;flex-direction:column;gap:14px;min-width:0}
+
+/* ── Фільтри ── */
+.fr-bar{display:flex;gap:10px 18px;flex-wrap:wrap;justify-content:space-between}
+.fr-chips{display:flex;gap:6px;flex-wrap:wrap}
+.fr-chip{border:1px solid var(--line-2);border-radius:var(--radius-chip);padding:4px 11px;font-size:var(--fs-1);color:var(--ink-2);background:var(--card);cursor:pointer;user-select:none;text-decoration:none}
+.fr-chip:hover{color:var(--ink);border-color:var(--control-edge)}
+.fr-chip.is-on{color:var(--ink);border-color:rgba(var(--accent-base-rgb),.55);background:rgba(var(--accent-base-rgb),.12)}
+
+/* ── Кнопки, теги ── */
+.fr .fr-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:7px 13px;border-radius:9px;border:1px solid var(--control-edge);
+  background:var(--card-2);color:var(--ink);cursor:pointer;font:600 var(--fs-2) var(--font-body);white-space:nowrap}
+.fr .fr-btn:hover{background:var(--raise)}
+.fr .fr-btn.fr-apex{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.fr .fr-btn.fr-apex:hover{filter:brightness(1.08)}
+.fr-tag{font:500 var(--fs-0) var(--font-mono);border-radius:5px;padding:1px 6px;white-space:nowrap;color:var(--ink-2);background:var(--card-2)}
+.fr-tag.fr-auto{color:var(--color-email);background:var(--color-email-surface)}
+
+/* ── Блоки за типом ── */
+.fr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.fr-blk{padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.fr-blk h3{margin:0;font-size:var(--fs-5);font-weight:800;display:flex;justify-content:space-between;align-items:baseline;gap:10px;color:var(--ink)}
+.fr-blk h3 small{font:500 var(--fs-1) var(--font-mono);color:var(--ink-3)}
+.fr-stat{display:flex;gap:16px;font-size:var(--fs-1);color:var(--ink-2)}
+.fr-stat b{color:var(--ink);font:600 var(--fs-4) var(--font-mono)}
+.fr-spark{display:flex;align-items:flex-end;gap:3px;height:42px;position:relative}
+.fr-spark i{flex:1;max-width:14px;min-height:2px;border-radius:2px 2px 0 0;background:rgba(var(--accent-base-rgb),.55)}
+.fr-spark i.hi{background:var(--warn)}
+.fr-spark i.lo{background:var(--ink-3)}
+.fr-avg{position:absolute;left:0;right:0;border-top:1px dashed rgba(232,239,247,.35);pointer-events:none}
+.fr-rows{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:3px 12px;font-size:var(--fs-2);align-items:baseline}
+.fr-cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fr-more{align-self:flex-start;background:none;border:0;padding:2px 0;color:var(--accent-c);font:600 var(--fs-1) var(--font-body);cursor:pointer}
+.fr-more:hover{text-decoration:underline}
+.fr-all:empty{display:none}
+.fr-all{max-height:340px;overflow-y:auto;overflow-x:hidden;border-top:1px solid var(--line);padding-top:6px}
+.fr-table{width:100%;border-collapse:collapse;font-size:var(--fs-1);table-layout:fixed}
+.fr-table th{text-align:left;font-weight:600;color:var(--ink-3);padding:4px 6px;border-bottom:1px solid var(--line)}
+.fr-table td{padding:4px 6px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+.fr-x{background:none;border:0;color:var(--ink-3);cursor:pointer;font-size:var(--fs-1);padding:0 4px}
+.fr-x:hover{color:var(--alarm)}
+.fr-empty{padding:2px 2px 0}
+
+/* ── Підказки з верстата / нерозібрані ── */
+.fr-pending,.fr-unknown{padding:12px 16px;display:flex;flex-direction:column;gap:8px}
+.fr-pending{border-color:var(--color-email-border)}
+.fr-prow{display:grid;grid-template-columns:auto minmax(0,1fr) 180px auto auto;gap:10px;align-items:center;font-size:var(--fs-2);padding-top:8px;border-top:1px solid var(--line)}
+.fr-prow:first-of-type{border-top:0;padding-top:0}
+
+/* ── Форма ── */
+.fr-form{padding:16px;display:flex;flex-direction:column;gap:10px;position:sticky;top:14px}
+.fr-f{display:flex;flex-direction:column;gap:4px;font-size:var(--fs-1);color:var(--ink-2)}
+.fr input,.fr select{font:var(--fs-2) var(--font-body);color:var(--ink);background:var(--field);border:1px solid var(--control-edge);border-radius:var(--radius-input);padding:7px 9px;width:100%;min-width:0}
+.fr input.fr-mono{font-family:var(--font-mono)}
+.fr input:focus-visible,.fr select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.fr-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+
+/* ── Налаштування ── */
+.fr-sgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px}
+.fr-sec{padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+.fr-wide{grid-column:1/-1}
+.fr-mrow{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:var(--fs-2);cursor:pointer}
+.fr-mrow input{width:16px;height:16px;accent-color:var(--accent)}
+.fr-sec > .fr-btn{align-self:flex-start}
+.fr-rrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:var(--fs-2)}
+.fr-rrow small{display:block;color:var(--ink-3);font-size:var(--fs-0)}
+.fr-seg{display:inline-flex;border:1px solid var(--control-edge);border-radius:8px;overflow:hidden}
+.fr-seg button{background:none;border:0;padding:4px 10px;font:500 var(--fs-1) var(--font-body);color:var(--ink-2);cursor:pointer}
+.fr-seg button + button{border-left:1px solid var(--line-2)}
+.fr-seg button.is-on{background:rgba(var(--accent-base-rgb),.16);color:var(--ink)}
+.fr-khead,.fr-krow{display:grid;grid-template-columns:minmax(150px,1.3fr) minmax(90px,.7fr) minmax(110px,.9fr) minmax(160px,1.4fr) 90px auto;gap:8px;align-items:center}
+.fr-khead{font-size:var(--fs-0);color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em}
+.fr-new{padding-top:8px;border-top:1px dashed var(--line-2)}
+.fr-report{display:flex;flex-direction:column;gap:6px;font-size:var(--fs-2)}
+.fr-report p{margin:0}
+.fr-bad{color:var(--alarm)}
+.fr-probs{margin:6px 0 0;padding-left:18px;font-size:var(--fs-1);color:var(--ink-2);max-height:260px;overflow:auto}
+
+@media (max-width:1100px){
+  .fr-lay{grid-template-columns:1fr}
+  .fr-form{position:static}
+  .fr-prow{grid-template-columns:1fr 1fr}
+}

@@ -1,0 +1,21 @@
+{# Усі заміни одного типу — розгортка під блоком «Обліку». Видалити запис
+   можна лише з причиною (журнал лише дописується). Причина — полем форми,
+   не hx-prompt: той шле її заголовком, а кирилиця в заголовку HTTP не проходить. #}
+<table class="fr-table">
+    <colgroup><col style="width:74px"><col style="width:44px"><col><col style="width:34px"><col><col style="width:22px"></colgroup>
+    <thead><tr><th>Дата</th><th class="fr-r">Год</th><th>Верстат</th><th>Хто</th><th>Примітка</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr>
+        <td class="fr-mono">{{ r.changed_at.strftime('%d.%m.%y') }}</td>
+        <td class="fr-mono fr-r">{{ fmt_hours(r.hours) }}</td>
+        <td>{{ r.machine.name if r.machine else (r.machine_label or '—') }}</td>
+        <td>{{ r.operator }}</td>
+        <td class="fr-dim">{% if r.source == 'machine' %}<span class="fr-tag fr-auto">з верстата</span> {% endif %}{{ r.note }}</td>
+        <td><button type="button" class="fr-x" title="Видалити запис" aria-label="Видалити запис"
+                    hx-post="/tools/change/{{ r.id }}/delete" hx-target="#fr-ledger" hx-swap="outerHTML" hx-include="#fr-state"
+                    hx-on::config-request="var t=window.prompt('Причина видалення');if(!t||!t.trim()){event.preventDefault();}else{event.detail.parameters.reason=t;}">✕</button></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>

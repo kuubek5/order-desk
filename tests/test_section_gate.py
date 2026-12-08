@@ -128,7 +128,7 @@ def test_registry_covers_every_operator_screen():
     assert set(sg.SECTIONS) == {
         "queue", "mail", "handout", "shift", "furnaces", "machines", "discs",
         "clients", "archive", "journal", "stats", "vyrobitok", "settings",
-        "equipment",
+        "equipment", "tools",
     }
     for key, meta in sg.SECTIONS.items():
         assert meta["path"].startswith("/"), key

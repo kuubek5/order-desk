@@ -2475,6 +2475,9 @@ class MachineToolSlot(Base):
     service_life: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     remaining: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     length_um: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # Старі RemiCORE (`ToolProperties.INI`, 0116): відпрацьовані години
+    # фрези (`ActRunTime`). Лічильник росте; падіння = його скинули.
+    run_hours: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
 
 
@@ -2499,3 +2502,62 @@ class MachineToolEvent(Base):
     prev_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
     before_json: Mapped[str] = mapped_column(Text, default="", server_default="")
     after_json: Mapped[str] = mapped_column(Text, default="", server_default="")
+
+
+class ToolKind(Base):
+    """Тип фрези в обліку замін («Циркон 6*2,5») — довідник екрана «Фрези»
+    (0116, 08.12.26). Назви — як у Google-таблиці «Фрезы», з якої перенесено
+    історію. Як верстат називає цей тип: `sc_names` — T-номери SmartControl
+    через кому («T13,T14»), `ini_match` — підрядки опису фрези в
+    `ToolProperties.INI` старих RemiCORE через «;» («2,5mm Zr-Al» — кома
+    тут частина розміру).
+    Порожньо — заміну з верстата цього типу не впізнаємо, вона йде в
+    «нерозібрані»."""
+
+    __tablename__ = "tool_kinds"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    material: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    sc_names: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    ini_match: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    active: Mapped[bool] = mapped_column(default=True, server_default="1")
+
+
+class ToolChange(Base):
+    """Одна заміна фрези (0116). Джерела (`source`): `manual` — форма екрана,
+    `import` — перенесено з Google-таблиці, `machine` — CRM побачила
+    скидання лічильника сама. `pending` — ознака з верстата, яку адмін
+    налаштував як «лише підказка»: на екрані чекає «Записати» / «Не заміна».
+
+    `hours` — значення лічильника ПЕРЕД скиданням (як оператор записував у
+    таблицю). Журнал лише дописується: видалення — `deleted_at` + причина."""
+
+    __tablename__ = "tool_changes"
+    __table_args__ = (Index("ix_tool_changes_changed_at", "changed_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind_id: Mapped[Optional[int]] = mapped_column(ForeignKey("tool_kinds.id"), nullable=True, index=True)
+    # Що стояло в джерелі, коли тип не впізнано (назва з таблиці, T-номер).
+    kind_label: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    machine_id: Mapped[Optional[int]] = mapped_column(ForeignKey("machines.id"), nullable=True)
+    # Як верстат написано в таблиці («250tol(pmma)») — і коли не впізнано.
+    machine_label: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
+    hours: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    operator: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    note: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    source: Mapped[str] = mapped_column(String(12), default="manual", server_default="manual")
+    pending: Mapped[bool] = mapped_column(default=False, server_default="0")
+    event_id: Mapped[Optional[int]] = mapped_column(ForeignKey("machine_tool_events.id"), nullable=True)
+    # Ключ рядка таблиці (вкладка:стовпець:рядок): повторний імпорт не дублює.
+    import_key: Mapped[Optional[str]] = mapped_column(String(60), nullable=True, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
+    created_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True)
+    deleted_reason: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    deleted_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+    kind: Mapped[Optional["ToolKind"]] = relationship(foreign_keys=[kind_id])
+    machine: Mapped[Optional["Machine"]] = relationship(foreign_keys=[machine_id])

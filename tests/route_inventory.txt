@@ -372,3 +372,14 @@ POST /equipment/{eq_id}/agent-copy
 POST /equipment/{eq_id}/agent-copy/defaults
 POST /equipment/{eq_id}/agent-copy/preview
 POST /equipment/{eq_id}/agent-copy/run
+GET /tools
+GET /tools/kind/{kind_id}
+GET /tools/ledger
+POST /tools/change
+POST /tools/change/{change_id}/confirm
+POST /tools/change/{change_id}/delete
+POST /tools/change/{change_id}/dismiss
+POST /tools/settings/import
+POST /tools/settings/kind
+POST /tools/settings/machines
+POST /tools/settings/rule

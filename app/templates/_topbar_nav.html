@@ -171,6 +171,12 @@
             <svg class="rail-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="7" rx="8" ry="3" class="duo"/><ellipse cx="12" cy="7" rx="8" ry="3"/><path d="M4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>
             <span class="rail-label">Нові диски</span>
         </a>
+        {# Фрези — облік замін замість Google-таблиці «Фрезы» (08.12.26): поруч
+           із дисками, бо це той самий витратний матеріал верстата. #}
+        <a href="/tools" class="rail-nav-item{% if topbar_active == 'tools' %} is-active{% endif %}"{% if topbar_active == 'tools' %} aria-current="page"{% endif %}>
+            <svg class="rail-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4v5l-2 2-2-2z" class="duo"/><path d="M10 3h4v5l-2 2-2-2z"/><path d="M12 10v11M10 13l4-1.5M10 16.5l4-1.5M10 20l2-.8"/></svg>
+            <span class="rail-label">Фрези</span>
+        </a>
         {# Обладнання — паспорти й журнал ТО (01.12.26). Доступ поіменно:
            пункт бачать лише ті, кому адмін видав рівень (адмін — завжди). #}
         {% if equipment_level(user) %}

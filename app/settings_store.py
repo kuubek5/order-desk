@@ -392,6 +392,13 @@ PREFERENCE_KEYS = {
     "app_alive_at",
     "app_clean_exit_at",
     "power_last_outage",
+    # Екран «Фрези» (app/services/tool_watch.py, tool_changes.py, tool_import.py):
+    # верстати під наглядом, правила «що вважати заміною», таблиця історії
+    # і звіт її останнього перенесення.
+    "tool_watch_machines",
+    "tool_change_rules",
+    "tool_sheet_id",
+    "tool_import_report",
 }
 
 SETTING_KEYS = {field.key for field in SETTING_FIELDS} | PREFERENCE_KEYS

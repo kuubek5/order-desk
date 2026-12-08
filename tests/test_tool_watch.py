@@ -100,13 +100,17 @@ def test_new_row_new_tool_length_and_empty_place_are_written(db_session):
     assert {e.place: e.kind for e in events} == {2: "filled"}
 
 
-def test_only_250i_sec_by_default_and_the_setting_widens_it(db_session, monkeypatch):
+def test_all_mills_by_default_the_setting_narrows_and_none_means_none(db_session, monkeypatch):
     machines = [SimpleNamespace(name=n, enabled=e) for n, e in
-                [("250i-Sec", True), ("250i-Tolik", True), ("150i-Olejka", True), ("250i-Sec-old", False)]]
+                [("250i-Sec", True), ("250i-Tolik", True), ("150i-Olejka", True), ("350i Loader", True),
+                 ("Sisma", True), ("250i-Sec-old", False)]]
     monkeypatch.setattr("app.settings_store.get_setting", lambda db, key: None)
-    assert [m.name for m in tool_watch.watched(db_session, machines)] == ["250i-Sec"]
-    monkeypatch.setattr("app.settings_store.get_setting", lambda db, key: "sec, tolik,olejka")
-    assert [m.name for m in tool_watch.watched(db_session, machines)] == ["250i-Sec", "250i-Tolik", "150i-Olejka"]
+    assert [m.name for m in tool_watch.watched(db_session, machines)] == [
+        "250i-Sec", "250i-Tolik", "150i-Olejka", "350i Loader"]
+    monkeypatch.setattr("app.settings_store.get_setting", lambda db, key: "sec, tolik")
+    assert [m.name for m in tool_watch.watched(db_session, machines)] == ["250i-Sec", "250i-Tolik"]
+    monkeypatch.setattr("app.settings_store.get_setting", lambda db, key: "none")
+    assert tool_watch.watched(db_session, machines) == []
 
 
 def _factory(db):
@@ -120,14 +124,14 @@ def test_run_once_reads_only_three_tables_and_records(db_session, monkeypatch):
     db_session.add(Machine(id=5, name="250i-Sec", host="h", port=8765, created_at=T0))
     db_session.add(Machine(id=6, name="250i-Tolik", host="h2", port=8765, created_at=T0))
     db_session.commit()
-    monkeypatch.setattr("app.settings_store.get_setting", lambda db, key: None)
+    monkeypatch.setattr("app.settings_store.get_setting", lambda db, key: "sec" if key == tool_watch.SETTING_KEY else None)
     monkeypatch.setattr("app.services.machines.target_of",
                         lambda m: SimpleNamespace(is_agent=True, name=m.name))
     calls = _probe(monkeypatch, _tools(T12, T13))
     assert tool_watch.run_once(_factory(db_session), now=T0, now_ts=0.0) == 3
     assert sorted(set(calls)) == ["LogicalTools", "ToolPlaceTools", "ToolPlaces"]
     machine_ids = {e.machine_id for e in db_session.scalars(select(MachineToolEvent))}
-    assert machine_ids == {5}  # Tolik — не під наглядом без налаштування
+    assert machine_ids == {5}  # Tolik — не під наглядом за налаштуванням
 
 
 def test_run_once_skips_a_silent_agent_quietly(db_session, monkeypatch):

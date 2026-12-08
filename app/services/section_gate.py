@@ -81,6 +81,8 @@ SECTIONS: dict[str, dict[str, str]] = {
     # Обладнання (01.12.26): усередині ще й поіменні рівні доступу
     # (`app/services/equipment.py`), цей гейт лише «зачинити на роботи».
     "equipment": {"title": "Обладнання", "path": "/equipment", "default": OPEN},
+    # Фрези (08.12.26): облік замін замість Google-таблиці «Фрезы».
+    "tools": {"title": "Фрези", "path": "/tools", "default": OPEN},
     "clients": {"title": "Клієнти", "path": "/clients", "default": OPEN},
     "archive": {"title": "Архів", "path": "/archive", "default": OPEN},
     "journal": {"title": "Журнал дій", "path": "/journal", "default": OPEN},

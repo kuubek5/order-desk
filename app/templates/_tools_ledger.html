@@ -1,0 +1,91 @@
+{# Облік замін — свапається цілком після кожної дії (/tools/ledger, /tools/change…).
+   #fr-state несе поточний фільтр: його підхоплюють форма й кнопки (hx-include). #}
+{% macro machine_of(r) -%}
+{{ r.machine.name if r.machine else (r.machine_label or '—') }}
+{%- endmacro %}
+<section id="fr-ledger" class="fr-ledger" aria-label="Облік замін">
+    <div id="fr-state" hidden>
+        <input type="hidden" name="period" value="{{ period }}">
+        <input type="hidden" name="machine" value="{{ machine }}">
+    </div>
+    <div class="fr-bar">
+        <div class="fr-chips" role="group" aria-label="Верстат">
+            <a class="fr-chip{% if not machine %} is-on{% endif %}" hx-get="/tools/ledger?period={{ period }}" hx-target="#fr-ledger" hx-swap="outerHTML" data-kload="#fr-ledger">усі</a>
+            {% for m in mills %}
+            <a class="fr-chip{% if machine == m.id|string %} is-on{% endif %}" hx-get="/tools/ledger?period={{ period }}&machine={{ m.id }}" hx-target="#fr-ledger" hx-swap="outerHTML" data-kload="#fr-ledger">{{ m.name }}</a>
+            {% endfor %}
+        </div>
+        <div class="fr-chips" role="group" aria-label="Період">
+            {% for key, label in [('30', '30 днів'), ('365', 'рік'), ('all', 'усе')] %}
+            <a class="fr-chip{% if period == key %} is-on{% endif %}" hx-get="/tools/ledger?period={{ key }}&machine={{ machine }}" hx-target="#fr-ledger" hx-swap="outerHTML" data-kload="#fr-ledger">{{ label }}</a>
+            {% endfor %}
+        </div>
+    </div>
+
+    {% if pending %}
+    <div class="fr-card fr-pending">
+        <h2>З верстата — перевірити <span class="fr-n">{{ pending|length }}</span></h2>
+        {% for r in pending %}
+        <form class="fr-prow" hx-post="/tools/change/{{ r.id }}/confirm" hx-target="#fr-ledger" hx-swap="outerHTML" hx-include="#fr-state">
+            <span class="fr-mono fr-dim">{{ r.changed_at.strftime('%d.%m.%y %H:%M') }}</span>
+            <span><b>{{ machine_of(r) }}</b> · {{ r.note }}</span>
+            <select name="kind_id" aria-label="Тип фрези">
+                <option value="">{{ r.kind.name if r.kind else 'тип?' }}</option>
+                {% for k in kinds %}<option value="{{ k.id }}">{{ k.name }}</option>{% endfor %}
+            </select>
+            <button type="submit" class="fr-btn fr-apex">Записати</button>
+            <button type="button" class="fr-btn" hx-post="/tools/change/{{ r.id }}/dismiss" hx-target="#fr-ledger" hx-swap="outerHTML" hx-include="#fr-state">Не заміна</button>
+        </form>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if unknown %}
+    <div class="fr-card fr-unknown">
+        <h2>Тип не впізнано <span class="fr-n">{{ unknown|length }}</span></h2>
+        <p class="fr-hint">Заміни з верстата, для яких у довіднику типів немає T-номера чи опису. Допишіть його в «Налаштуваннях».</p>
+        <div class="fr-rows">
+        {% for r in unknown[:8] %}
+            <span class="fr-mono fr-dim">{{ r.changed_at.strftime('%d.%m.%y') }}</span><span class="fr-mono">{{ fmt_hours(r.hours) }}</span><span>{{ machine_of(r) }} · {{ r.kind_label or '—' }}</span><span></span>
+        {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="fr-grid">
+    {% for b in blocks %}
+        {% if b.count %}
+        <article class="fr-card fr-blk">
+            <h3>{{ b.kind.name }}<small>{{ b.count }} {{ 'заміна' if b.count % 10 == 1 and b.count % 100 != 11 else ('заміни' if b.count % 10 in [2,3,4] and b.count % 100 not in [12,13,14] else 'замін') }}</small></h3>
+            <div class="fr-stat">
+                <span>середнє <b>{{ fmt_hours(b.avg) }}</b> год</span>
+                <span>остання <b>{{ b.last.changed_at.strftime('%d.%m.%y') }}</b></span>
+            </div>
+            <div class="fr-spark" aria-hidden="true">
+                {% for bar in b.bars %}<i class="{{ bar.tone }}" style="height:{{ bar.pct }}%" title="{{ bar.row.changed_at.strftime('%d.%m.%y') }} · {{ fmt_hours(bar.row.hours) }} год · {{ machine_of(bar.row) }}"></i>{% endfor %}
+                {% if b.avg_pct %}<span class="fr-avg" style="bottom:{{ b.avg_pct }}%"></span>{% endif %}
+            </div>
+            <div class="fr-rows">
+            {% for r in b.recent %}
+                <span class="fr-mono fr-dim">{{ r.changed_at.strftime('%d.%m.%y') }}</span>
+                <span class="fr-mono fr-r">{{ fmt_hours(r.hours) }}</span>
+                <span class="fr-cut">{{ machine_of(r) }}{% if 'pmma' in (r.note or '') %} <span class="fr-tag">pmma</span>{% endif %}{% if r.source == 'machine' %} <span class="fr-tag fr-auto">з верстата</span>{% endif %}</span>
+                <span class="fr-dim">{{ r.operator }}</span>
+            {% endfor %}
+            </div>
+            {# Кнопка є завжди: у розгортці ще й видалення з причиною. #}
+            <button type="button" class="fr-more" hx-get="/tools/kind/{{ b.kind.id }}?period={{ period }}&machine={{ machine }}" hx-target="next .fr-all" hx-swap="innerHTML"
+                    hx-on::before-request="var a=this.nextElementSibling;if(a&&a.childElementCount){a.innerHTML='';event.preventDefault();}">усі {{ b.count }}</button>
+            <div class="fr-all"></div>
+        </article>
+        {% endif %}
+    {% endfor %}
+    </div>
+    {% set empty = blocks|rejectattr('count')|list %}
+    {% if empty %}
+    <p class="fr-hint fr-empty">За цей період замін не було: {{ empty|map(attribute='kind.name')|join(', ') }}.</p>
+    {% endif %}
+    {% if not total and not pending %}
+    <p class="fr-hint">Замін ще немає. Історію з Google-таблиці переносить адмін у «Налаштуваннях».</p>
+    {% endif %}
+</section>

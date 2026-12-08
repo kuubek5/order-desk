@@ -149,6 +149,8 @@ def test_upgrade_from_0003_to_head_is_purely_additive(tmp_path, monkeypatch):
             # Автокопія тек верстата агентом (0112, Ф4).
             "equipment_agent_copies", "equipment_manuals",
             "machine_tool_slots", "machine_tool_events",
+            # Екран «Фрези»: типи фрез і журнал замін (0116, 08.12.26).
+            "tool_kinds", "tool_changes",
         }
         assert tables_before - tables_after == set()
     finally:

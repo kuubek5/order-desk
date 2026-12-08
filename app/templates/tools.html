@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{# «Фрези» — облік замін фрез замість Google-таблиці «Фрезы» (08.12.26).
+   Вигляд — варіант A макета design/tools-screen-variants.html («Блоки, як у
+   таблиці»), обраний власником. Домен — app/services/tool_changes.py. #}
+
+{% block title %}Фрези — KuubMill{% endblock %}
+
+{% block extra_head %}
+{% if section_banner %}<link rel="stylesheet" href="/static/css/blocked.css?v={{ static_ver('css/blocked.css') }}">{% endif %}
+<link rel="stylesheet" href="/static/css/tools.css?v={{ static_ver('css/tools.css') }}">
+{% endblock %}
+
+{% block content %}
+{% set topbar_active = 'tools' %}
+{% include "_topbar_nav.html" %}
+
+<main class="fr">
+    {% include "_section_admin_banner.html" %}
+    <header class="fr-head">
+        <h1>Фрези</h1>
+        <nav class="fr-tabs" aria-label="Розділи">
+            <a href="/tools"{% if tab == 'ledger' %} class="is-on" aria-current="page"{% endif %}>Облік</a>
+            {% if is_admin %}<a href="/tools?tab=settings"{% if tab == 'settings' %} class="is-on" aria-current="page"{% endif %}>Налаштування</a>{% endif %}
+        </nav>
+    </header>
+
+    {% if tab == 'settings' %}
+        {% include "_tools_settings.html" %}
+    {% else %}
+    <div class="fr-lay">
+        {% include "_tools_ledger.html" %}
+
+        <form class="fr-card fr-form" hx-post="/tools/change" hx-target="#fr-ledger" hx-swap="outerHTML"
+              hx-include="#fr-state" data-kload="self"
+              hx-on::after-request="if(event.detail.successful && event.detail.xhr.status===200){this.hours.value='';this.note.value='';}">
+            <h2>Ввести заміну</h2>
+            <label class="fr-f">Тип фрези
+                <select name="kind_id" required>
+                    {% for k in kinds %}<option value="{{ k.id }}">{{ k.name }}</option>{% endfor %}
+                </select>
+            </label>
+            <label class="fr-f">Верстат
+                <select name="machine_id">
+                    <option value="">—</option>
+                    {% for m in mills %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}
+                </select>
+            </label>
+            <div class="fr-2">
+                <label class="fr-f">Дата<input type="date" name="changed_on" value="{{ today }}" max="{{ today }}" class="fr-mono"></label>
+                <label class="fr-f">Години<input name="hours" inputmode="decimal" placeholder="72 або 36:14" class="fr-mono" autocomplete="off"></label>
+            </div>
+            <p class="fr-hint">Лічильник на верстаті ПЕРЕД скиданням.</p>
+            <label class="fr-f">Оператор<input name="operator" value="{{ user.sheet_initial or user.full_name or user.username }}" autocomplete="off"></label>
+            <label class="fr-f">Примітка<input name="note" placeholder="pmma, зламалась…" autocomplete="off"></label>
+            <button type="submit" class="fr-btn fr-apex">Записати</button>
+            <p class="fr-hint">Верстати під наглядом записують заміну самі — вона з'явиться тут з позначкою <span class="fr-tag fr-auto">з верстата</span>.</p>
+        </form>
+    </div>
+    {% endif %}
+</main>
+{% endblock %}

@@ -311,6 +311,16 @@ def peek(target: Any, path: str, *, start: int = 0, limit: int = 80, tail: bool 
     return out
 
 
+def read_text(target: Any, path: str) -> str:
+    """Увесь текст невеликого файлу верстата (як є, без маскування) — для
+    коду, що сам розбирає файл (`tool_watch`: `ToolProperties.INI`).
+    Обрізаний агентом файл — помилка: розбір половини дав би «зниклі» фрези."""
+    data = _get(target, "/peek", {"path": path}, PEEK_TIMEOUT)
+    if data.get("truncated"):
+        raise AgentError(f"файл завеликий для агента: {path}")
+    return decode(_raw(data))
+
+
 _zips: dict[tuple[int, str], list[str]] = {}
 
 
