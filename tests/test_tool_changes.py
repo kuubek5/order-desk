@@ -493,3 +493,34 @@ def test_description_still_wins_over_slot_number(db_session):
     tool_watch.observe(db_session, 7, tool_watch.parse_ini(INI), T0)
     events = tool_watch.observe(db_session, 7, tool_watch.parse_ini(_reset(INI, "013", "00:02:10")), T1)
     assert tool_changes.record_events(db_session, 7, events)[0].kind_id == by_desc.id
+
+
+def test_settings_access_list_limits_who_configures(app_db):  # noqa: F811
+    """Власник 08.12.26: налаштування «Фрез» — «я + кого я додам»."""
+    from app.models import User
+
+    app, session_factory = app_db
+    with session_factory() as db:
+        admin = db.scalar(select(User).where(User.username == ADMIN[0]))
+        other = User(username="other_admin", password_hash=admin.password_hash, role="адмін")
+        db.add(other)
+        db.commit()
+        admin_id = admin.id
+    client = MiniClient(app)
+    client.login(*ADMIN)
+    # Порожній список — усі адміни; себе прибрати не можна.
+    status, _, _ = client.post("/tools/settings/access", {"on": "999999"})
+    assert status == 204
+    status, _, html = client.post("/tools/settings/access", {"on": str(admin_id)})
+    assert status == 200
+    assert "бачать і змінюють лише відмічені" in html
+    with session_factory() as db:
+        assert tool_changes.settings_people(db) == [admin_id]
+    status, _, html = client.get("/tools?tab=settings")
+    assert status == 200 and "Хто керує налаштуваннями" in html
+    other_client = MiniClient(app)
+    other_client.login("other_admin", ADMIN[1])
+    status, _, html = other_client.get("/tools?tab=settings")
+    assert status == 200 and "Хто керує налаштуваннями" not in html and "tab=settings" not in html
+    status, _, _ = other_client.post("/tools/settings/rule", {"key": "reset", "mode": "off"})
+    assert status == 403

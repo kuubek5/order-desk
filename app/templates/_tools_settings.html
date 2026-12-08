@@ -81,6 +81,19 @@
         {% endif %}
     </div>
 
+    <form class="fr-card fr-sec fr-wide" hx-post="/tools/settings/access" hx-target="#fr-settings" hx-swap="outerHTML" data-kload="self">
+        <h2>Хто керує налаштуваннями</h2>
+        <p class="fr-hint">{% if people_on %}Налаштування «Фрез» бачать і змінюють лише відмічені. Облік і запис замін — для всіх, як і раніше.{% else %}Зараз налаштування доступні всім адмінам. Відмітьте себе (і кого треба) — тоді лише відміченим. Себе прибрати не можна; зняти всі галочки — знову всі адміни.{% endif %}</p>
+        {% for u in people %}
+        <label class="fr-mrow">
+            <input type="checkbox" name="on" value="{{ u.id }}"{% if u.id in people_on %} checked{% endif %}>
+            <b>{{ u.full_name or u.username }}</b>
+            <span class="fr-dim">{{ u.role }}{% if u.id == user.id %} · це ви{% endif %}</span>
+        </label>
+        {% endfor %}
+        <button type="submit" class="fr-btn">Зберегти</button>
+    </form>
+
     <div class="fr-card fr-sec fr-wide">
         <h2>Дописувати заміни в таблицю «Фрезы»</h2>
         <p class="fr-hint">Поки таблицю ще дивляться: кожна заміна з CRM (з верстата чи формою) лягає рядком у блок свого типу у вкладці року — дата, години, станок, оператор («CRM», якщо з верстата). Лише дописує під останнім рядком блоку; видалення в CRM таблицю не чіпає. Пишуться заміни, записані після ввімкнення.</p>

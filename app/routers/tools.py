@@ -28,8 +28,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
-from app.models import ToolKind
-from app.routers.deps import get_current_user, get_db, login_redirect, require_admin, templates
+from app.models import ToolKind, User
+from app.routers.deps import get_current_user, get_db, login_redirect, templates
 from app.routers.section_gate import admin_banner, blocked_response
 from app.services import tool_changes, tool_import, tool_sheet, tool_watch
 from app.services.machines import list_machines
@@ -85,6 +85,8 @@ def _settings_context(db: Session) -> dict:
         "all_kinds": list(db.scalars(select(ToolKind).order_by(ToolKind.sort_order, ToolKind.id))),
         "import_report": tool_import.last_report(db),
         "sheet_id": tool_import.sheet_id(db),
+        "people": list(db.scalars(select(User).where(User.is_active.is_(True)).order_by(User.full_name, User.username))),
+        "people_on": set(tool_changes.settings_people(db)),
         "sheet_write_since": tool_sheet.enabled_since(db),
         "sheet_report": tool_sheet.last_report(db),
         "sheet_waiting": len(tool_sheet.waiting(db)),
@@ -102,6 +104,16 @@ def _ledger(request: Request, db: Session, user, period: str, machine: str,
             toast: Optional[tuple[str, str]] = None) -> HTMLResponse:
     ctx = {"user": user, **_ledger_context(db, period, machine)}
     return _render(request, "_tools_ledger.html", ctx, toast=toast)
+
+
+def _require_settings(request: Request, db: Session):
+    """Налаштування «Фрез» — лише людям зі списку (порожній — усі адміни)."""
+    user = get_current_user(request, db)
+    if user is None:
+        raise HTTPException(status_code=401, detail="увійдіть в систему")
+    if not tool_changes.can_configure(db, user):
+        raise HTTPException(status_code=403, detail="налаштування «Фрез» — лише для тих, кому їх видано")
+    return user
 
 
 def _kick_sheet(db: Session) -> None:
@@ -123,7 +135,7 @@ def get_tools(request: Request, tab: str = "ledger", period: str = "365", machin
     user, stop = _gate(request, db)
     if stop is not None:
         return stop
-    is_admin = user.role == "адмін"
+    is_admin = tool_changes.can_configure(db, user)
     tab = "settings" if tab == "settings" and is_admin else "ledger"
     ctx = {
         "user": user,
@@ -248,7 +260,7 @@ def _settings(request: Request, db: Session, user, toast: Optional[tuple[str, st
 
 @router.post("/tools/settings/machines", response_class=HTMLResponse)
 async def post_tools_machines(request: Request, db: Session = Depends(get_db)):
-    user = require_admin(request, db, loopback=False)
+    user = _require_settings(request, db)
     form = await request.form()
     chosen = {str(v) for v in form.getlist("on")}
     names = [m.name for m in _mills(db) if str(m.id) in chosen]
@@ -262,7 +274,7 @@ async def post_tools_machines(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/tools/settings/rule", response_class=HTMLResponse)
 def post_tools_rule(request: Request, key: str = Form(""), mode: str = Form(""), db: Session = Depends(get_db)):
-    user = require_admin(request, db, loopback=False)
+    user = _require_settings(request, db)
     try:
         tool_changes.set_rule(db, key, mode)
     except ValueError as exc:
@@ -282,7 +294,7 @@ def post_tools_kind(
     active: str = Form(""),
     db: Session = Depends(get_db),
 ):
-    user = require_admin(request, db, loopback=False)
+    user = _require_settings(request, db)
     name = " ".join(name.split())[:80]
     if not name:
         return _error("потрібна назва типу")
@@ -309,7 +321,7 @@ def post_tools_kind(
 
 @router.post("/tools/settings/import", response_class=HTMLResponse)
 def post_tools_import(request: Request, db: Session = Depends(get_db)):
-    user = require_admin(request, db, loopback=False)
+    user = _require_settings(request, db)
     report = tool_import.run(db, user_id=user.id)
     if report.get("помилка"):
         return _settings(request, db, user, toast=("Таблицю не прочитано", "error"))
@@ -319,7 +331,7 @@ def post_tools_import(request: Request, db: Session = Depends(get_db)):
 @router.post("/tools/settings/sheet", response_class=HTMLResponse)
 def post_tools_sheet(request: Request, action: str = Form(""), db: Session = Depends(get_db)):
     """Запис замін у таблицю «Фрезы»: увімкнути / вимкнути / дописати зараз."""
-    user = require_admin(request, db, loopback=False)
+    user = _require_settings(request, db)
     if action in ("on", "off"):
         tool_sheet.set_enabled(db, action == "on")
         db.commit()
@@ -331,3 +343,18 @@ def post_tools_sheet(request: Request, action: str = Form(""), db: Session = Dep
             return _settings(request, db, user, toast=(report["помилки"][0], "error"))
         return _settings(request, db, user, toast=(f"Дописано: {report.get('записано', 0)}", "success"))
     return _error("невідома дія")
+
+
+@router.post("/tools/settings/access", response_class=HTMLResponse)
+async def post_tools_access(request: Request, db: Session = Depends(get_db)):
+    """Хто бачить і змінює налаштування «Фрез». Порожній список — усі адміни."""
+    user = _require_settings(request, db)
+    form = await request.form()
+    ids = [int(v) for v in form.getlist("on") if str(v).isdigit()]
+    try:
+        chosen = tool_changes.set_settings_people(db, ids, user)
+    except ValueError as exc:
+        return _error(str(exc))
+    db.commit()
+    text = f"Доступ до налаштувань: {len(chosen)}" if chosen else "Доступ до налаштувань: усі адміни"
+    return _settings(request, db, user, toast=(text, "success"))

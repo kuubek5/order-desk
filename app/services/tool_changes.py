@@ -57,6 +57,41 @@ PERIODS = {"30": 30, "365": 365, "all": None}
 LAST_ROWS = 5
 
 
+# ── Хто керує налаштуваннями (власник 08.12.26: «я + кого я додам») ──────────
+ACCESS_KEY = "tool_settings_access"
+
+
+def settings_people(db: Session) -> list[int]:
+    """Id людей із доступом до налаштувань «Фрез». Порожньо — усі адміни."""
+    from app.settings_store import get_setting
+
+    try:
+        raw = json.loads(get_setting(db, ACCESS_KEY) or "[]")
+    except ValueError:
+        return []
+    return [int(v) for v in raw if isinstance(v, int) or (isinstance(v, str) and v.isdigit())]
+
+
+def can_configure(db: Session, user: Any) -> bool:
+    if user is None:
+        return False
+    people = settings_people(db)
+    if not people:
+        return getattr(user, "role", "") == "адмін"
+    return user.id in people
+
+
+def set_settings_people(db: Session, ids: Iterable[int], by: Any) -> list[int]:
+    """Зберегти список. Себе прибрати не можна — інакше налаштування замкнуться."""
+    from app.settings_store import set_setting
+
+    chosen = sorted({int(i) for i in ids})
+    if chosen and by.id not in chosen:
+        raise ValueError("себе зі списку прибрати не можна")
+    set_setting(db, ACCESS_KEY, json.dumps(chosen))
+    return chosen
+
+
 def rules(db: Session) -> dict[str, str]:
     from app.settings_store import get_setting
 
