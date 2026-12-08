@@ -398,7 +398,7 @@ PREFERENCE_KEYS = {
     "tool_watch_machines",
     "tool_change_rules",
     "tool_sheet_id",
-    "tool_import_report",
+    "tool_import_report", "tool_sheet_write", "tool_sheet_report",
 }
 
 SETTING_KEYS = {field.key for field in SETTING_FIELDS} | PREFERENCE_KEYS

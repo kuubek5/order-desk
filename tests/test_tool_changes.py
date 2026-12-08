@@ -255,3 +255,208 @@ def test_admin_settings_tab_renders(app_db, monkeypatch):  # noqa: F811
         from app.settings_store import get_setting
 
         assert get_setting(db, tool_watch.SETTING_KEY) == "none"
+
+
+# ── Дописування в таблицю «Фрезы» (власник 08.12.26) ────────────────────────
+
+
+class _FakeWs:
+    """Вкладка широкого вигляду: блоки по 4 колонки, дані з 3-го рядка."""
+
+    def __init__(self, title, values, row_count=1000):
+        self.title, self.values, self.row_count, self.writes = title, values, row_count, []
+
+    def get_all_values(self):
+        return [list(r) for r in self.values]
+
+    def get_values(self, a1):
+        start = a1.split(":")[0]
+        col = ord(start[0]) - 65
+        r = int(start[1:]) - 1
+        row = self.values[r] if r < len(self.values) else []
+        return [[(row[col + i] if col + i < len(row) else "") for i in range(4)]]
+
+    def update(self, range_name, values, value_input_option):
+        self.writes.append((range_name, values[0]))
+        start = range_name.split(":")[0]
+        col, r = ord(start[0]) - 65, int(start[1:]) - 1
+        while len(self.values) <= r:
+            self.values.append([])
+        row = self.values[r]
+        while len(row) < col + 4:
+            row.append("")
+        row[col:col + 4] = values[0]
+
+    def add_rows(self, n):
+        self.row_count += n
+
+
+class _FakeSheet:
+    def __init__(self, *tabs):
+        self.tabs = list(tabs)
+
+    def worksheets(self):
+        return self.tabs
+
+
+def _sheet_2026():
+    return _FakeWs("2026", [
+        ["Циркон 6*2,5", "", "", "", "Титан 6*3", "", "", ""],
+        ["дата заміни", "години", "станок", "опера\nтор"] * 2,
+        ["03/01/26", "67", "350B", "St", "19,01,26", "18", "350", "R"],
+        ["30,10,26", "87", "250tol", "St", "", "", "", ""],
+    ])
+
+
+def test_sheet_write_appends_under_the_block_and_marks_the_change(db_session):
+    from app.services import tool_sheet
+
+    _machine(db_session, "250i-Sec", 3)
+    zr = ToolKind(name="Циркон 6*2,5")
+    ti = ToolKind(name="Титан 6*3")
+    db_session.add_all([zr, ti])
+    db_session.commit()
+    # До ввімкнення — нічого не чекає запису.
+    tool_changes.add_manual(db_session, kind_id=ti.id, machine_id=3, changed_at=datetime(2026, 12, 8, 9),
+                            hours=73.5, operator="R", note="", user_id=None)
+    assert tool_sheet.waiting(db_session) == []
+    tool_sheet.set_enabled(db_session, True)
+    db_session.commit()
+    a = tool_changes.add_manual(db_session, kind_id=ti.id, machine_id=3, changed_at=datetime(2026, 12, 8, 10),
+                                hours=73.5, operator="R", note="", user_id=None)
+    b = ToolChange(kind_id=zr.id, kind_label="2,5mm Zr", machine_id=3, machine_label="250i-Sec",
+                   changed_at=datetime(2026, 12, 8, 11), hours=87.0, operator="", source="machine",
+                   created_at=datetime.now())
+    db_session.add(b)
+    db_session.commit()
+    ws = _sheet_2026()
+    report = tool_sheet.push(db_session, open_sheet=lambda db: _FakeSheet(ws))
+    assert report["записано"] == 2 and report["помилки"] == []
+    assert ws.writes == [("E4:H4", ["08/12/26", "73,5", "250i-Sec", "R"]),
+                         ("A5:D5", ["08/12/26", "87", "250i-Sec", "CRM"])]
+    db_session.refresh(a)
+    db_session.refresh(b)
+    assert a.import_key == "2026:4:3" and b.import_key == "2026:0:4"
+    # Повтор нічого не пише, а перенесення історії ці рядки не дублює.
+    assert tool_sheet.push(db_session, open_sheet=lambda db: _FakeSheet(ws))["записано"] == 0
+    rows, _, _ = tool_import.parse_tabs([("2026", ws.values)], date(2026, 12, 8))
+    before = db_session.scalar(select(ToolChange.id).order_by(ToolChange.id.desc()).limit(1))
+    tool_import.apply(db_session, rows)
+    new = db_session.scalars(select(ToolChange).where(ToolChange.id > before)).all()
+    assert sorted(c.import_key for c in new) == ["2026:0:2", "2026:0:3", "2026:4:2"]
+
+
+def test_sheet_write_reports_missing_block_and_keeps_waiting(db_session):
+    from app.services import tool_sheet
+
+    _machine(db_session, "250i-Sec", 3)
+    kind = ToolKind(name="Циркон 3*0,3")
+    db_session.add(kind)
+    db_session.commit()
+    tool_sheet.set_enabled(db_session, True)
+    db_session.commit()
+    tool_changes.add_manual(db_session, kind_id=kind.id, machine_id=3, changed_at=datetime(2026, 12, 8, 10),
+                            hours=10, operator="R", note="", user_id=None)
+    ws = _sheet_2026()
+    report = tool_sheet.push(db_session, open_sheet=lambda db: _FakeSheet(ws))
+    assert report["записано"] == 0 and "немає блоку «Циркон 3*0,3»" in report["помилки"][0]
+    assert ws.writes == [] and len(tool_sheet.waiting(db_session)) == 1
+    assert tool_sheet.last_report(db_session)["помилки"]
+
+
+def test_sheet_write_adopts_a_row_whose_reply_was_lost(db_session):
+    """Google записав, а відповідь загубилась: той самий рядок уже останній."""
+    from app.services import tool_sheet
+
+    _machine(db_session, "250i-Sec", 3)
+    kind = ToolKind(name="Циркон 6*2,5")
+    db_session.add(kind)
+    db_session.commit()
+    tool_sheet.set_enabled(db_session, True)
+    db_session.commit()
+    change = tool_changes.add_manual(db_session, kind_id=kind.id, machine_id=3,
+                                     changed_at=datetime(2026, 12, 8, 10), hours=87, operator="St",
+                                     note="", user_id=None)
+    ws = _sheet_2026()
+    ws.values.append(["08/12/26", "87", "250i-Sec", "St"])
+    assert tool_sheet.push(db_session, open_sheet=lambda db: _FakeSheet(ws))["записано"] == 1
+    assert ws.writes == []
+    db_session.refresh(change)
+    assert change.import_key == "2026:0:4"
+
+
+def test_sheet_write_turns_permission_error_into_plain_words(db_session):
+    from app.services import tool_sheet
+
+    _machine(db_session, "250i-Sec", 3)
+    kind = ToolKind(name="Циркон 6*2,5")
+    db_session.add(kind)
+    db_session.commit()
+    tool_sheet.set_enabled(db_session, True)
+    db_session.commit()
+    tool_changes.add_manual(db_session, kind_id=kind.id, machine_id=3, changed_at=datetime(2026, 12, 8, 10),
+                            hours=87, operator="St", note="", user_id=None)
+    ws = _sheet_2026()
+
+    def deny(**kw):
+        raise RuntimeError("APIError: [403]: The caller does not have permission PERMISSION_DENIED")
+
+    ws.update = deny
+    report = tool_sheet.push(db_session, open_sheet=lambda db: _FakeSheet(ws))
+    assert report["записано"] == 0 and "роль «Редактор»" in report["помилки"][0]
+
+
+def test_admin_turns_sheet_write_on_and_off(app_db):  # noqa: F811
+    from app.services import tool_sheet
+
+    app, session_factory = app_db
+    client = MiniClient(app)
+    client.login(*ADMIN)
+    status, _, html = client.post("/tools/settings/sheet", {"action": "on"})
+    assert status == 200 and "Увімкнено з" in html
+    with session_factory() as db:
+        assert tool_sheet.enabled_since(db) is not None
+    status, _, html = client.post("/tools/settings/sheet", {"action": "off"})
+    assert status == 200 and "Увімкнено з" not in html
+    with session_factory() as db:
+        assert tool_sheet.enabled_since(db) is None
+    client.login(*OPERATOR)
+    status, _, _ = client.post("/tools/settings/sheet", {"action": "on"})
+    assert status in (302, 303, 403)
+
+
+def test_two_identical_changes_get_two_rows(db_session):
+    from app.services import tool_sheet
+
+    _machine(db_session, "250i-Sec", 3)
+    kind = ToolKind(name="Циркон 6*2,5")
+    db_session.add(kind)
+    db_session.commit()
+    tool_sheet.set_enabled(db_session, True)
+    db_session.commit()
+    for _ in range(2):
+        tool_changes.add_manual(db_session, kind_id=kind.id, machine_id=3, changed_at=datetime(2026, 12, 8, 10),
+                                hours=87, operator="St", note="", user_id=None)
+    ws = _sheet_2026()
+    assert tool_sheet.push(db_session, open_sheet=lambda db: _FakeSheet(ws))["записано"] == 2
+    assert [w[0] for w in ws.writes] == ["A5:D5", "A6:D6"]
+
+
+def test_row_already_owned_in_crm_is_reported_not_overwritten(db_session):
+    """У таблиці рядки видалили: наступний порожній рядок у CRM уже чийсь."""
+    from app.services import tool_sheet
+
+    _machine(db_session, "250i-Sec", 3)
+    kind = ToolKind(name="Циркон 6*2,5")
+    db_session.add(kind)
+    db_session.commit()
+    db_session.add(ToolChange(kind_id=kind.id, changed_at=datetime(2026, 10, 30), source="import",
+                              import_key="2026:0:4", created_at=datetime(2026, 11, 1)))
+    tool_sheet.set_enabled(db_session, True)
+    db_session.commit()
+    tool_changes.add_manual(db_session, kind_id=kind.id, machine_id=3, changed_at=datetime(2026, 12, 8, 10),
+                            hours=87, operator="St", note="", user_id=None)
+    ws = _sheet_2026()
+    report = tool_sheet.push(db_session, open_sheet=lambda db: _FakeSheet(ws))
+    assert report["записано"] == 0 and "рядки зсунуто" in report["помилки"][0]
+    assert ws.writes == [] and len(tool_sheet.waiting(db_session)) == 1

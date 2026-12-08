@@ -351,4 +351,11 @@ def run_once(session_factory: Callable[[], Session], *, now: Optional[datetime] 
             if event.kind != "baseline":
                 logger.info("Фрези %s: гніздо %s — %s", name, event.place, event.kind)
         total += len(events)
+    # Таблиця «Фрезы» на час переходу: дописати записане (і повторити
+    # недописане минулого разу). Вимкнено адміном — `waiting` порожній.
+    from app.services import tool_sheet
+
+    with session_factory() as db:
+        if tool_sheet.waiting(db):
+            tool_sheet.push(db)
     return total

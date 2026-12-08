@@ -59,7 +59,7 @@
 
     <div class="fr-card fr-sec fr-wide">
         <h2>Історія з Google-таблиці</h2>
-        <p class="fr-hint">Таблиця «Фрезы» лише читається, нічого в ній не змінюється. Повторне перенесення додає тільки нові рядки.</p>
+        <p class="fr-hint">Перенесення лише читає таблицю «Фрезы». Повторне перенесення додає тільки нові рядки; дописані з CRM не дублює.</p>
         <button type="button" class="fr-btn fr-apex" hx-post="/tools/settings/import" hx-target="#fr-settings" hx-swap="outerHTML" data-kload="self">Перенести історію з таблиці</button>
         {% if import_report %}
         <div class="fr-report">
@@ -77,6 +77,25 @@
             </details>
             {% endif %}
             {% endif %}
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="fr-card fr-sec fr-wide">
+        <h2>Дописувати заміни в таблицю «Фрезы»</h2>
+        <p class="fr-hint">Поки таблицю ще дивляться: кожна заміна з CRM (з верстата чи формою) лягає рядком у блок свого типу у вкладці року — дата, години, станок, оператор («CRM», якщо з верстата). Лише дописує під останнім рядком блоку; видалення в CRM таблицю не чіпає. Пишуться заміни, записані після ввімкнення.</p>
+        <div class="fr-seg" role="group" aria-label="Запис у таблицю">
+            <button type="button" class="{% if sheet_write_since %}is-on{% endif %}" hx-post="/tools/settings/sheet" hx-vals='{"action":"on"}' hx-target="#fr-settings" hx-swap="outerHTML">Дописувати</button>
+            <button type="button" class="{% if not sheet_write_since %}is-on{% endif %}" hx-post="/tools/settings/sheet" hx-vals='{"action":"off"}' hx-target="#fr-settings" hx-swap="outerHTML">Ні</button>
+        </div>
+        {% if sheet_write_since %}
+        <p class="fr-hint">Увімкнено з {{ sheet_write_since.strftime('%d.%m.%y %H:%M') }} · чекають запису: {{ sheet_waiting }}</p>
+        <button type="button" class="fr-btn" hx-post="/tools/settings/sheet" hx-vals='{"action":"push"}' hx-target="#fr-settings" hx-swap="outerHTML" data-kload="self">Дописати зараз</button>
+        {% endif %}
+        {% if sheet_report %}
+        <div class="fr-report">
+            <p><b>{{ sheet_report['коли'] }}</b> · дописано {{ sheet_report['записано'] }}</p>
+            {% for e in sheet_report['помилки'] %}<p class="fr-bad">{{ e }}</p>{% endfor %}
         </div>
         {% endif %}
     </div>

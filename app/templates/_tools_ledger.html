@@ -43,12 +43,19 @@
     {% if unknown %}
     <div class="fr-card fr-unknown">
         <h2>Тип не впізнано <span class="fr-n">{{ unknown|length }}</span></h2>
-        <p class="fr-hint">Заміни з верстата, для яких у довіднику типів немає T-номера чи опису. Допишіть його в «Налаштуваннях».</p>
-        <div class="fr-rows">
+        <p class="fr-hint">Заміни з верстата, для яких у довіднику типів немає T-номера чи опису. Оберіть тип тут або допишіть його в довідник у «Налаштуваннях».</p>
         {% for r in unknown[:8] %}
-            <span class="fr-mono fr-dim">{{ r.changed_at.strftime('%d.%m.%y') }}</span><span class="fr-mono">{{ fmt_hours(r.hours) }}</span><span>{{ machine_of(r) }} · {{ r.kind_label or '—' }}</span><span></span>
+        <form class="fr-prow" hx-post="/tools/change/{{ r.id }}/confirm" hx-target="#fr-ledger" hx-swap="outerHTML" hx-include="#fr-state">
+            <span class="fr-mono fr-dim">{{ r.changed_at.strftime('%d.%m.%y %H:%M') }}</span>
+            <span><b>{{ machine_of(r) }}</b> · {{ fmt_hours(r.hours) }} год · {{ r.kind_label or '—' }}</span>
+            <select name="kind_id" aria-label="Тип фрези" required>
+                <option value="">тип?</option>
+                {% for k in kinds %}<option value="{{ k.id }}">{{ k.name }}</option>{% endfor %}
+            </select>
+            <button type="submit" class="fr-btn fr-apex">Записати</button>
+            <button type="button" class="fr-btn" hx-post="/tools/change/{{ r.id }}/dismiss" hx-target="#fr-ledger" hx-swap="outerHTML" hx-include="#fr-state">Не заміна</button>
+        </form>
         {% endfor %}
-        </div>
     </div>
     {% endif %}
 

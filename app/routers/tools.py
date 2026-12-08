@@ -31,7 +31,7 @@ from starlette.requests import Request
 from app.models import ToolKind
 from app.routers.deps import get_current_user, get_db, login_redirect, require_admin, templates
 from app.routers.section_gate import admin_banner, blocked_response
-from app.services import tool_changes, tool_import, tool_watch
+from app.services import tool_changes, tool_import, tool_sheet, tool_watch
 from app.services.machines import list_machines
 
 router = APIRouter()
@@ -85,6 +85,9 @@ def _settings_context(db: Session) -> dict:
         "all_kinds": list(db.scalars(select(ToolKind).order_by(ToolKind.sort_order, ToolKind.id))),
         "import_report": tool_import.last_report(db),
         "sheet_id": tool_import.sheet_id(db),
+        "sheet_write_since": tool_sheet.enabled_since(db),
+        "sheet_report": tool_sheet.last_report(db),
+        "sheet_waiting": len(tool_sheet.waiting(db)),
     }
 
 
@@ -99,6 +102,14 @@ def _ledger(request: Request, db: Session, user, period: str, machine: str,
             toast: Optional[tuple[str, str]] = None) -> HTMLResponse:
     ctx = {"user": user, **_ledger_context(db, period, machine)}
     return _render(request, "_tools_ledger.html", ctx, toast=toast)
+
+
+def _kick_sheet(db: Session) -> None:
+    """Дописати в таблицю «Фрезы» у фоні, якщо адмін це ввімкнув."""
+    if tool_sheet.enabled_since(db) is not None:
+        from app.db import SessionLocal
+
+        tool_sheet.kick(SessionLocal)
 
 
 def _error(message: str) -> Response:
@@ -183,6 +194,7 @@ def post_tools_change(
     except ValueError as exc:
         return _error(str(exc) or "не вдалося записати")
     label = change.kind.name if change.kind else "фреза"
+    _kick_sheet(db)
     return _ledger(request, db, user, period, machine, toast=(f"Записано: {label}", "success"))
 
 
@@ -209,6 +221,7 @@ def post_tools_confirm(request: Request, change_id: int, kind_id: str = Form("")
         tool_changes.confirm(db, change_id, int(kind_id) if kind_id.isdigit() else None, user.id)
     except ValueError as exc:
         return _error(str(exc))
+    _kick_sheet(db)
     return _ledger(request, db, user, period, machine, toast=("Заміну записано", "success"))
 
 
@@ -298,3 +311,19 @@ def post_tools_import(request: Request, db: Session = Depends(get_db)):
         return _settings(request, db, user, toast=("Таблицю не прочитано", "error"))
     return _settings(request, db, user, toast=(f"Перенесено нових: {report['додано']}", "success"))
 
+
+@router.post("/tools/settings/sheet", response_class=HTMLResponse)
+def post_tools_sheet(request: Request, action: str = Form(""), db: Session = Depends(get_db)):
+    """Запис замін у таблицю «Фрезы»: увімкнути / вимкнути / дописати зараз."""
+    user = require_admin(request, db, loopback=False)
+    if action in ("on", "off"):
+        tool_sheet.set_enabled(db, action == "on")
+        db.commit()
+        text = "Заміни дописуються в таблицю" if action == "on" else "Запис у таблицю вимкнено"
+        return _settings(request, db, user, toast=(text, "success"))
+    if action == "push":
+        report = tool_sheet.push(db)
+        if report.get("помилки"):
+            return _settings(request, db, user, toast=(report["помилки"][0], "error"))
+        return _settings(request, db, user, toast=(f"Дописано: {report.get('записано', 0)}", "success"))
+    return _error("невідома дія")
