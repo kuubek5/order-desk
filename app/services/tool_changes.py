@@ -131,6 +131,17 @@ def _norm(text: str) -> str:
     return " ".join(text.lower().replace(".", ",").split())
 
 
+# Кирилиця, що виглядає як латиниця T-номера: у довідник T13 вписують з
+# української розкладки («Т13»), а верстат пише латинське «T13» (08.12.26 так
+# не впізнались ні Titan, ні Sec).
+_LOOKALIKE = str.maketrans({"Т": "T", "т": "T"})
+
+
+def tnum(text: str) -> str:
+    """T-номер у єдиному вигляді: латинська T, великі літери, без пробілів."""
+    return text.translate(_LOOKALIKE).strip().upper()
+
+
 def _tokens(text: str) -> list[str]:
     return [_norm(t) for t in (text or "").split(",") if t.strip()] if text else []
 
@@ -150,11 +161,17 @@ def match_kind(kinds: Iterable[ToolKind], names: str, *, ini: bool) -> Optional[
             if any(p and p in desc for p in patterns):
                 found.append(kind)
     else:
-        have = {n.strip().upper() for n in names.split("/") if n.strip()}
-        for kind in kinds:
-            wanted = {n.strip().upper() for n in kind.sc_names.split(",") if n.strip()}
-            if have & wanted:
-                found.append(kind)
+        # Гніздо SmartControl несе всі логічні назви фрези («T13/T40/T50»,
+        # коротші першими). Власник 08.12.26: T40/T50 не використовуються —
+        # вирішує ПЕРША назва, що дає рівно один тип; решта лише запасні.
+        wanted = [(kind, {tnum(n) for n in kind.sc_names.split(",") if n.strip()}) for kind in kinds]
+        for name in (tnum(n) for n in names.split("/") if n.strip()):
+            hits = [kind for kind, have in wanted if name in have]
+            if len(hits) == 1:
+                return hits[0]
+            if hits:
+                return None   # одна назва — кілька типів: не вгадуємо
+        return None
     return found[0] if len(found) == 1 else None
 
 

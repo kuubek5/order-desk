@@ -356,6 +356,11 @@ def run_once(session_factory: Callable[[], Session], *, now: Optional[datetime] 
     from app.services import tool_sheet
 
     with session_factory() as db:
+        # Довідник могли поправити повз екран (міграція, старий запис): заміни
+        # без типу пробуємо впізнати щопроходу — дешево, рядків одиниці.
+        found = tool_changes.rematch_unknown(db)
+        if found:
+            logger.info("Фрези: впізнано тип ще %d замін(и)", found)
         if tool_sheet.waiting(db):
             tool_sheet.push(db)
     return total

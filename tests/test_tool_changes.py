@@ -133,6 +133,21 @@ def test_match_kind_by_t_name_and_refuses_ambiguity():
     assert tool_changes.match_kind([a, b, c], "1,0mm Zr-Al RADIUS", ini=True) is None
 
 
+def test_sc_first_name_decides_and_cyrillic_t_is_latin():
+    """08.12.26, Sec: гніздо «T13/T40/T50», у довіднику «Т13» кирилицею, а T40 —
+    в іншого типу. Власник: T40/T50 не використовуються — вирішує T13."""
+    zr25 = ToolKind(id=1, name="Циркон 6*2,5", sc_names="Т13")        # кирилична Т
+    other = ToolKind(id=2, name="Циркон 6*1", sc_names="T14,T40")
+    assert tool_changes.match_kind([zr25, other], "T13/T40/T50", ini=False) is zr25
+    # Перша назва нічия — вирішує наступна; одна назва в двох типах — не вгадуємо.
+    assert tool_changes.match_kind([zr25, other], "T99/T40", ini=False) is other
+    dup = ToolKind(id=3, name="дубль", sc_names="T13")
+    assert tool_changes.match_kind([zr25, other, dup], "T13/T40", ini=False) is None
+    # RemiCORE без опису: номер гнізда проти кириличного «Т13».
+    assert tool_changes.match_kind([zr25, other], "T13", ini=False) is zr25
+    assert tool_changes.tnum(" т13 ") == "T13"
+
+
 def test_hours_read_like_the_sheet():
     assert [tool_changes._fmt_hours(v) for v in (87.0, 73.53, 44.5036, None)] == ["87", "73,5", "44,5", "—"]
 
@@ -482,6 +497,32 @@ def test_remicore_without_description_matches_by_slot_number(db_session):
     events = tool_watch.observe(db_session, 5, tool_watch.parse_ini(_reset(text, "013", "00:01:00")), datetime(2026, 12, 8, 12))
     again = tool_changes.record_events(db_session, 5, events)
     assert again and again[0].kind_id == kind.id and again[0].hours == pytest.approx(5.0)
+
+
+def test_watcher_pass_rematches_unknown_even_with_cyrillic_t(db_session, monkeypatch):
+    """08.12.26, Titan: «Т13» вписано з української розкладки — тип не впізнався.
+    Прохід спостерігача сам перезіставляє заміни без типу, без кнопки."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    _machine(db_session, "350i_Titan", 5)
+    text = INI.replace("ToolDescription=2,5mm Zr-Al RADIUS imes-icore", "ToolDescription=")
+    tool_watch.observe(db_session, 5, tool_watch.parse_ini(text), T0)
+    events = tool_watch.observe(db_session, 5, tool_watch.parse_ini(_reset(text, "013", "00:00:00")), T1)
+    made = tool_changes.record_events(db_session, 5, events)
+    assert made[0].kind_id is None
+    kind = ToolKind(name="Циркон 6*2,5", sc_names="Т13")   # кирилична Т, як у старому записі
+    db_session.add(kind)
+    db_session.commit()
+    monkeypatch.setattr("app.services.machines.target_of", lambda m: SimpleNamespace(is_agent=False))
+
+    @contextmanager
+    def factory():
+        yield db_session
+
+    tool_watch.run_once(factory, now=T1, now_ts=0.0)
+    db_session.refresh(made[0])
+    assert made[0].kind_id == kind.id
 
 
 def test_description_still_wins_over_slot_number(db_session):

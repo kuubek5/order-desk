@@ -335,7 +335,7 @@ def post_tools_kind(
         db.add(kind)
     kind.name = name
     kind.material = material.strip()[:40]
-    kind.sc_names = ",".join(t.strip().upper() for t in sc_names.split(",") if t.strip())[:120]
+    kind.sc_names = ",".join(tool_changes.tnum(t) for t in sc_names.replace(";", ",").split(",") if t.strip())[:120]
     kind.ini_match = ";".join(t.strip() for t in ini_match.split(";") if t.strip())[:200]
     kind.active = active != "0"
     db.commit()

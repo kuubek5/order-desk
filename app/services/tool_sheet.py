@@ -27,6 +27,7 @@ from typing import Any, Callable, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import log_throttle
 from app.models import ToolChange
 from app.services import tool_import
 from app.services.tool_changes import _fmt_hours
@@ -221,6 +222,15 @@ def _push(db: Session, open_sheet: Callable[[Session], Any]) -> dict[str, Any]:
         report["записано"] += 1
         logger.info("Фрези → таблиця: %s, %s!%s%d", kind_name, title, tool_import._col(col), r + 1)
     report["помилки"] = list(dict.fromkeys(report["помилки"]))[:10]
+    if report["помилки"]:
+        # Без цього «немає блоку/вкладки» видно лише в налаштуваннях, а лог
+        # мовчить (08.12.26: заміна Sec «зникла» без сліду). Раз на годину.
+        skipped = log_throttle.due("tool_sheet:errors")
+        if skipped is not None:
+            logger.warning("Фрези → таблиця: не дописано — %s (пропущено %d)",
+                           "; ".join(report["помилки"]), skipped)
+    else:
+        log_throttle.clear("tool_sheet:errors")
     _save_report(db, report)
     return report
 
