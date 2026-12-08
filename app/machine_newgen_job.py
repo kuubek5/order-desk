@@ -539,11 +539,46 @@ def _tail_start(glyphs: "list[_Glyph]") -> int:
     Жодного чи кілька — як досі, кінець рядка: там або справжній хвіст, або
     чесна відмова з номером символу.
     """
+    return _tail_anchor(glyphs)[0]
+
+
+# Скільки символів хвоста — сама дата й час (`####-##-####-##-##`), без `.I??`.
+_STAMP_LEN = TAIL.index(".")
+
+
+def _tail_anchor(glyphs: "list[_Glyph]") -> "tuple[int, bool]":
+    """`(початок хвоста, чи це копія файлу)`.
+
+    Копія (08.12.26, 250i-Tolik): Провідник Windows, копіюючи програму в ту
+    саму теку, дописує перед розширенням « — копия» (« — копія», « - Copy»,
+    іноді ще « (2)»), і на екрані JOBS стоїть
+    `…_2026-12-08_04-01-26 — КОПИЯ.ISO`. Після часу тоді не `.ISO`, а риска,
+    тож повний шаблон не лягає ніде, і хвіст брався з кінця рядка — «цифру №2
+    хвоста не впізнано». Програма та сама, Sum3D ID той самий: дата й час
+    шукаються тими самими чотирма рисками, одразу за ними мусить стояти риска
+    приписки, а `.I` — десь далі в рядку. Місце мусить бути одне, як і для
+    звичайного хвоста; цифри далі перевіряються так само."""
     last = len(glyphs) - len(TAIL)
     shapes = [_shape_class(g) for g in glyphs]
     fixed = [(i, c) for i, c in enumerate(TAIL) if c not in "#?"]
     hits = [s for s in range(last + 1) if all(shapes[s + i] == c for i, c in fixed)]
-    return hits[0] if len(hits) == 1 else last
+    if len(hits) == 1:
+        return hits[0], False
+    if not hits:
+        stamp = [(i, c) for i, c in fixed if i < _STAMP_LEN]
+        copies = [
+            s
+            for s in range(len(glyphs) - _STAMP_LEN - 2)
+            if all(shapes[s + i] == c for i, c in stamp)
+            and shapes[s + _STAMP_LEN] == "-"
+            and any(
+                shapes[j] == "." and shapes[j + 1] == "I"
+                for j in range(s + _STAMP_LEN + 1, len(shapes) - 1)
+            )
+        ]
+        if len(copies) == 1:
+            return copies[0], True
+    return last, False
 
 
 def _tail_picks(
@@ -562,8 +597,14 @@ def _tail_picks_in(
     if glyphs is None or len(glyphs) < len(TAIL):
         return None, None
     picks: "list[_Pick]" = []
-    start = _tail_start(glyphs)
-    for index, (glyph, want) in enumerate(zip(glyphs[start:start + len(TAIL)], TAIL)):
+    start, copy = _tail_anchor(glyphs)
+    for index, want in enumerate(TAIL):
+        if copy and index >= _STAMP_LEN:
+            # Приписка копії: `.I` уже знайдено далі в рядку (`_tail_anchor`),
+            # на цих місцях стоїть « — КОПИЯ», а не розширення.
+            picks.append(_Pick(want, (want,)))
+            continue
+        glyph = glyphs[start + index]
         if want == "?":
             picks.append(_Pick("?", ("?",)))
             continue

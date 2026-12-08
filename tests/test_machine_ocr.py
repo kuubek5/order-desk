@@ -205,6 +205,16 @@ def test_parse_is_case_insensitive_about_extension():
     assert parse_iso_title("x_2026-01-02_03-04-05.ISO").sum3d_id == "03-04-05"
 
 
+@pytest.mark.parametrize("suffix", [" — копия", " — копія", " - Copy", " — копия (2)", " - Copy (3)", " (2)"])
+def test_a_copied_program_file_is_the_same_program(suffix):
+    """Копія файлу з Провідника (08.12.26): приписка перед `.iso` не ламає
+    Sum3D ID, а в назву не йде — назва та, що в Sum3D."""
+    prog = parse_iso_title(f"Remote - zr18_18-Monolith-A3-x62_2026-09-02_23-04-33{suffix}.iso")
+    assert prog is not None
+    assert prog.sum3d_id == "23-04-33" and prog.date == "2026-09-02"
+    assert prog.iso_name == "zr18_18-Monolith-A3-x62_2026-09-02_23-04-33.iso"
+
+
 def test_parse_rejects_unrelated_titles():
     for t in ["Проводник", "", "Remote - untitled.iso", "Notepad — 23-04-33"]:
         assert parse_iso_title(t) is None

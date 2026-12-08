@@ -102,6 +102,10 @@ SHOP_FRAMES = {
     # 250i-Sec 26.11.26: у черзі три програми, над поточною ▶ — зроблена із
     # зеленою ✓. Два кружки = «не знаємо, котра», і ТВ не показував назву.
     "newgen_250i_sec_done_above.png": ("2026-11-26", "17-00-11"),
+    # 250i-Tolik 08.12.26: програму скопіювали в Провіднику, на екрані
+    # «…_2026-12-08_04-01-26 — КОПИЯ.ISO». Після часу риска, а не «.ISO»,
+    # і хвіст брався з кінця рядка — «цифру №2 хвоста не впізнано».
+    "newgen_250i_04-01-26_copy.png": ("2026-12-08", "04-01-26"),
 }
 READABLE = {
     FRAME_250I.name: ("2026-09-04", "12-57-22"),
@@ -172,6 +176,31 @@ def test_anything_glued_after_the_name_does_not_shift_the_tail(monkeypatch):
     assert why is None
     program, _bad = ng._program_from_text("".join(p.char for p in picks))
     assert (program.date, program.sum3d_id) == ("2026-11-03", "03-31-40")
+
+
+def test_a_copied_program_reads_as_the_original():
+    """« — КОПИЯ» після часу (Провідник Windows) — та сама програма: Sum3D ID
+    читається, а в назві приписки немає, як і в Sum3D."""
+    image = Image.open(FIX / "newgen_250i_04-01-26_copy.png")
+    glyphs = ng._name_glyphs(image)
+    assert glyphs is not None
+    start, copy = ng._tail_anchor(glyphs)
+    assert copy is True
+    program, why = ng.read_newgen_program_explained(image)
+    assert why is None
+    assert program.sum3d_id == "04-01-26" and program.iso_name.endswith("2026-12-08_04-01-26.iso")
+    assert "КОПИ" not in program.iso_name.upper()
+
+
+def test_ordinary_frames_are_not_taken_for_copies():
+    """Звичайна назва знаходиться повним шаблоном — гілка копії не потрібна."""
+    for name in READABLE:
+        if name == "newgen_250i_04-01-26_copy.png":
+            continue
+        glyphs = ng._name_glyphs(Image.open(FIX / name))
+        if glyphs is None:
+            continue
+        assert ng._tail_anchor(glyphs)[1] is False, name
 
 
 def _tail_readings(glyphs) -> "list[tuple[str, str]]":

@@ -623,8 +623,17 @@ def read_progress_percent(image: Image.Image) -> Optional[int]:
 # здогадки тут неприпустимі — або точне ім'я, або нічого.
 # Ім'я файлу — без пробілів і роздільників шляху, тож префікс вікна
 # («Remote - ») у нього не залипає.
+#
+# Копія файлу (08.12.26): Провідник Windows дописує перед розширенням
+# « — копия» / « — копія» / « - Copy», іноді ще « (2)». Програма та сама,
+# Sum3D ID той самий — тож приписка допускається, хоч у ній і є пробіли.
+# В `iso_name` приписка не йде: назва — та, що в Sum3D (так само й з екрана
+# JOBS), інакше розбір позначки диска (`…_дата_час.iso$`) її не впізнав би.
+_COPY_SUFFIX = r"(?P<copy>\s*[-–—]\s*(?:копия|копія|copy)(?:\s*\(\d+\))?|\s+\(\d+\))?"
 _ISO_RE = re.compile(
-    r"(?P<program>[^\s\\/]*(?P<date>\d{4}-\d{2}-\d{2})[_-](?P<time>\d{2}-\d{2}-\d{2})[^\s\\/]*\.iso)",
+    r"(?P<program>[^\s\\/]*(?P<date>\d{4}-\d{2}-\d{2})[_-](?P<time>\d{2}-\d{2}-\d{2})[^\s\\/]*"
+    + _COPY_SUFFIX
+    + r"\.iso)",
     re.IGNORECASE,
 )
 
@@ -643,8 +652,12 @@ def parse_iso_title(title: str) -> Optional[MillingProgram]:
     m = _ISO_RE.search(title)
     if not m:
         return None
+    name = m.group("program")
+    if m.group("copy"):
+        start = m.start("copy") - m.start("program")
+        name = name[:start] + name[start + len(m.group("copy")):]
     return MillingProgram(
-        iso_name=m.group("program").strip(),
+        iso_name=name.strip(),
         sum3d_id=m.group("time"),
         date=m.group("date"),
     )
