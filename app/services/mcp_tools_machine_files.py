@@ -148,8 +148,6 @@ def tool_tool_changes(db: Session, args: dict) -> dict[str, Any]:
             return "підказка — чекає підтвердження людини"
         if c.kind_id is None:
             return "тип не впізнано"
-        if c.source not in ("manual", "machine"):
-            return f"джерело {c.source} не пишеться"
         if since is None:
             return "запис у таблицю вимкнено («Ні»)"
         if c.id in waiting:
