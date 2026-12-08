@@ -127,6 +127,49 @@ def tool_tool_events(db: Session, args: dict) -> dict[str, Any]:
                         "першого справжнього скидання лічильника."}
 
 
+def tool_tool_changes(db: Session, args: dict) -> dict[str, Any]:
+    """Облік «Фрез»: чи пишеться таблиця, довідник типів і останні заміни — з
+    типом, чи вже в таблиці, а якщо ні — чому. Лише читання бази CRM."""
+    from sqlalchemy import select
+
+    from app.models import ToolChange, ToolKind
+    from app.services import tool_sheet
+
+    limit = _int_arg(args, "limit", default=20, low=1, high=200)
+    since = tool_sheet.enabled_since(db)
+    waiting = {c.id for c in tool_sheet.waiting(db)}
+
+    def why(c: ToolChange) -> str:
+        if c.import_key:
+            return f"у таблиці ({c.import_key})"
+        if c.deleted_at is not None:
+            return "видалено в CRM"
+        if c.pending:
+            return "підказка — чекає підтвердження людини"
+        if c.kind_id is None:
+            return "тип не впізнано"
+        if c.source not in ("manual", "machine"):
+            return f"джерело {c.source} не пишеться"
+        if since is None:
+            return "запис у таблицю вимкнено («Ні»)"
+        if c.id in waiting:
+            return "чекає запису (див. звіт)"
+        return "старіша за початок запису"
+
+    rows = db.scalars(select(ToolChange).where(ToolChange.source.in_(("manual", "machine")))
+                      .order_by(ToolChange.created_at.desc()).limit(limit)).all()
+    return {
+        "запис_у_таблицю": "вимкнено" if since is None else f"з {since:%d.%m.%y}",
+        "чекають": len(waiting),
+        "останній_звіт": tool_sheet.last_report(db),
+        "типи": [{"тип": k.name, "T": k.sc_names, "опис_INI": k.ini_match, "активний": k.active}
+                 for k in db.scalars(select(ToolKind).order_by(ToolKind.sort_order, ToolKind.id))],
+        "заміни": [{"id": c.id, "коли": c.changed_at.isoformat(sep=" ", timespec="minutes"),
+                    "верстат": c.machine_label, "з_верстата": c.kind_label, "тип": c.kind.name if c.kind else None,
+                    "години": c.hours, "джерело": c.source, "стан": why(c)} for c in rows],
+    }
+
+
 MACHINE_FILE_TOOLS: tuple[Tool, ...] = (
     Tool(
         name="kmill_machine_files",
@@ -227,5 +270,23 @@ MACHINE_FILE_TOOLS: tuple[Tool, ...] = (
             "additionalProperties": False,
         },
         run=tool_tool_events,
+    ),
+    Tool(
+        name="kmill_tool_changes",
+        description=(
+            "Облік «Фрез» у CRM: чи пишеться таблиця «Фрезы» і з якої дати, скільки замін чекає, "
+            "останній звіт запису (помилки), довідник типів (T-номери, опис INI) і останні заміни "
+            "з верстатів і форми — тип, години, чи вже в таблиці, а якщо ні — чому. Лише читання. "
+            "limit — скільки замін (типово 20)."
+        ),
+        schema={
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200,
+                          "description": "Скільки останніх замін (типово 20)."},
+            },
+            "additionalProperties": False,
+        },
+        run=tool_tool_changes,
     ),
 )

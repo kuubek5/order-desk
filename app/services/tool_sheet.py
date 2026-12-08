@@ -40,16 +40,18 @@ OPERATOR_FROM_MACHINE = "CRM"
 _LOCK = threading.Lock()
 
 
+# Власник 08.12.26: «щоб працювало гарантовано» — запис увімкнено типово й
+# пише ВСІ заміни з початку автообліку (0.21.186), незалежно від того, коли
+# натиснули «Дописувати». Історія з таблиці має `import_key` і сюди не йде.
+# Вимикає лише явне «Ні» (значення «0»).
+WRITE_FROM = datetime(2026, 12, 8)
+
+
 def enabled_since(db: Session) -> Optional[datetime]:
     from app.settings_store import get_setting
 
     raw = (get_setting(db, ENABLED_KEY) or "").strip()
-    if not raw or raw == "0":
-        return None
-    try:
-        return datetime.fromisoformat(raw)
-    except ValueError:
-        return None
+    return None if raw == "0" else WRITE_FROM
 
 
 def set_enabled(db: Session, on: bool) -> None:

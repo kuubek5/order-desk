@@ -157,14 +157,14 @@ def match_kind(kinds: Iterable[ToolKind], names: str, *, ini: bool) -> Optional[
         for kind in kinds:
             # Кома в `ini_match` — і розділювач, і частина «2,5mm»: беремо
             # шаблони, розділені «;» або переносом, а кому лишаємо значущою.
-            patterns = [_norm(p) for p in kind.ini_match.replace("\n", ";").split(";") if p.strip()]
+            patterns = [_norm(p) for p in (kind.ini_match or "").replace("\n", ";").split(";") if p.strip()]
             if any(p and p in desc for p in patterns):
                 found.append(kind)
     else:
         # Гніздо SmartControl несе всі логічні назви фрези («T13/T40/T50»,
         # коротші першими). Власник 08.12.26: T40/T50 не використовуються —
         # вирішує ПЕРША назва, що дає рівно один тип; решта лише запасні.
-        wanted = [(kind, {tnum(n) for n in kind.sc_names.split(",") if n.strip()}) for kind in kinds]
+        wanted = [(kind, {tnum(n) for n in (kind.sc_names or "").split(",") if n.strip()}) for kind in kinds]
         for name in (tnum(n) for n in names.split("/") if n.strip()):
             hits = [kind for kind, have in wanted if name in have]
             if len(hits) == 1:
@@ -173,6 +173,26 @@ def match_kind(kinds: Iterable[ToolKind], names: str, *, ini: bool) -> Optional[
                 return None   # одна назва — кілька типів: не вгадуємо
         return None
     return found[0] if len(found) == 1 else None
+
+
+# Власник 08.12.26: «T13 — це завжди 6*2,5 zr, T14 — 6*1 zr». Вшито, щоб заміна
+# впізнавалась без жодного налаштування; довідник (колонка «T-номери») лише
+# додає інші гнізда чи перекриває ці.
+BUILTIN_SLOT_KINDS = {"T13": "циркон 6*2,5", "T14": "циркон 6*1"}
+
+
+def _kind_key(name: str) -> str:
+    return " ".join(name.lower().replace("х", "*").replace("x", "*").replace(".", ",").split()).replace(" *", "*").replace("* ", "*")
+
+
+def builtin_kind(kinds: Iterable[ToolKind], names: str) -> Optional[ToolKind]:
+    """Тип за вшитою парою T-номер → назва (перша назва гнізда, що її має)."""
+    by_name = {_kind_key(k.name): k for k in kinds}
+    for name in (tnum(n) for n in names.split("/") if n.strip()):
+        wanted = BUILTIN_SLOT_KINDS.get(name)
+        if wanted:
+            return by_name.get(wanted)
+    return None
 
 
 def kind_for_event(event: MachineToolEvent, kinds: list[ToolKind]) -> Optional[ToolKind]:
@@ -187,8 +207,11 @@ def kind_for_event(event: MachineToolEvent, kinds: list[ToolKind]) -> Optional[T
     ini = before.get("run_hours") is not None or after.get("run_hours") is not None
     names = str(before.get("tool_names") or after.get("tool_names") or "")
     kind = match_kind(kinds, names, ini=ini)
+    slot = f"T{event.place}" if ini and event.place is not None else names
     if kind is None and ini and event.place is not None:
-        kind = match_kind(kinds, f"T{event.place}", ini=False)
+        kind = match_kind(kinds, slot, ini=False)
+    if kind is None:
+        kind = builtin_kind(kinds, slot)
     return kind
 
 

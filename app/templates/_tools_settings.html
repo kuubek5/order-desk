@@ -106,13 +106,13 @@
 
     <div class="fr-card fr-sec fr-wide">
         <h2>Дописувати заміни в таблицю «Фрезы»</h2>
-        <p class="fr-hint">Поки таблицю ще дивляться: кожна заміна з CRM (з верстата чи формою) лягає рядком у блок свого типу у вкладці року — дата, години, станок, оператор («CRM», якщо з верстата). Лише дописує під останнім рядком блоку; видалення в CRM таблицю не чіпає. Пишуться заміни, записані після ввімкнення.</p>
+        <p class="fr-hint">Поки таблицю ще дивляться: кожна заміна з CRM (з верстата чи формою) лягає рядком у блок свого типу у вкладці року — дата, години, станок, оператор («CRM», якщо з верстата). Лише дописує під останнім рядком блоку; видалення в CRM таблицю не чіпає. Увімкнено типово; пишуться всі заміни з 08.12.26, яких у таблиці ще немає.</p>
         <div class="fr-seg" role="group" aria-label="Запис у таблицю">
             <button type="button" class="{% if sheet_write_since %}is-on{% endif %}" hx-post="/tools/settings/sheet" hx-vals='{"action":"on"}' hx-target="#fr-settings" hx-swap="outerHTML">Дописувати</button>
             <button type="button" class="{% if not sheet_write_since %}is-on{% endif %}" hx-post="/tools/settings/sheet" hx-vals='{"action":"off"}' hx-target="#fr-settings" hx-swap="outerHTML">Ні</button>
         </div>
         {% if sheet_write_since %}
-        <p class="fr-hint">Увімкнено з {{ sheet_write_since.strftime('%d.%m.%y %H:%M') }} · чекають запису: {{ sheet_waiting }}</p>
+        <p class="fr-hint">Пише заміни з {{ sheet_write_since.strftime('%d.%m.%y') }} · чекають запису: {{ sheet_waiting }}</p>
         <button type="button" class="fr-btn" hx-post="/tools/settings/sheet" hx-vals='{"action":"push"}' hx-target="#fr-settings" hx-swap="outerHTML" data-kload="self">Дописати зараз</button>
         {% endif %}
         {% if sheet_report %}

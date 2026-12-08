@@ -331,12 +331,15 @@ def test_sheet_write_appends_under_the_block_and_marks_the_change(db_session):
     ti = ToolKind(name="Титан 6*3")
     db_session.add_all([zr, ti])
     db_session.commit()
-    # До ввімкнення — нічого не чекає запису.
+    # Явне «Ні» — нічого не чекає запису; знову «Дописувати» — чекає все з 08.12.
+    tool_sheet.set_enabled(db_session, False)
+    db_session.commit()
     tool_changes.add_manual(db_session, kind_id=ti.id, machine_id=3, changed_at=datetime(2026, 12, 8, 9),
                             hours=73.5, operator="R", note="", user_id=None)
     assert tool_sheet.waiting(db_session) == []
     tool_sheet.set_enabled(db_session, True)
     db_session.commit()
+    assert len(tool_sheet.waiting(db_session)) == 1
     a = tool_changes.add_manual(db_session, kind_id=ti.id, machine_id=3, changed_at=datetime(2026, 12, 8, 10),
                                 hours=73.5, operator="R", note="", user_id=None)
     b = ToolChange(kind_id=zr.id, kind_label="2,5mm Zr", machine_id=3, machine_label="250i-Sec",
@@ -346,12 +349,13 @@ def test_sheet_write_appends_under_the_block_and_marks_the_change(db_session):
     db_session.commit()
     ws = _sheet_2026()
     report = tool_sheet.push(db_session, open_sheet=lambda db: _FakeSheet(ws))
-    assert report["записано"] == 2 and report["помилки"] == []
+    assert report["записано"] == 3 and report["помилки"] == []
     assert ws.writes == [("E4:H4", ["08/12/26", "73,5", "250i-Sec", "R"]),
+                         ("E5:H5", ["08/12/26", "73,5", "250i-Sec", "R"]),
                          ("A5:D5", ["08/12/26", "87", "250i-Sec", "CRM"])]
     db_session.refresh(a)
     db_session.refresh(b)
-    assert a.import_key == "2026:4:3" and b.import_key == "2026:0:4"
+    assert a.import_key == "2026:4:4" and b.import_key == "2026:0:4"
     # Повтор нічого не пише, а перенесення історії ці рядки не дублює.
     assert tool_sheet.push(db_session, open_sheet=lambda db: _FakeSheet(ws))["записано"] == 0
     rows, _, _ = tool_import.parse_tabs([("2026", ws.values)], date(2026, 12, 8))
@@ -359,6 +363,40 @@ def test_sheet_write_appends_under_the_block_and_marks_the_change(db_session):
     tool_import.apply(db_session, rows)
     new = db_session.scalars(select(ToolChange).where(ToolChange.id > before)).all()
     assert sorted(c.import_key for c in new) == ["2026:0:2", "2026:0:3", "2026:4:2"]
+
+
+def test_sheet_write_is_on_by_default_from_the_start_of_auto_tracking(db_session):
+    """Власник 08.12.26: «гарантовано» — без жодного натискання пишеться все з 08.12."""
+    from app.services import tool_sheet
+
+    assert tool_sheet.enabled_since(db_session) == tool_sheet.WRITE_FROM
+    _machine(db_session, "350i-Boris", 3)
+    kind = ToolKind(name="Циркон 6*2,5")
+    db_session.add(kind)
+    db_session.commit()
+    tool_changes.add_manual(db_session, kind_id=kind.id, machine_id=3, changed_at=datetime(2026, 12, 8, 20),
+                            hours=42, operator="R", note="", user_id=None)
+    assert len(tool_sheet.waiting(db_session)) == 1
+    tool_sheet.set_enabled(db_session, False)
+    db_session.commit()
+    assert tool_sheet.waiting(db_session) == []
+
+
+def test_t13_t14_are_known_without_any_directory_setup(db_session):
+    """Довідник без жодного T-номера: Boris T13/T14 (RemiCORE) і Sec «T13/T40/T50»."""
+    zr25 = ToolKind(id=1, name="Циркон 6*2,5")
+    zr1 = ToolKind(id=2, name="Циркон 6*1")
+    kinds = [zr25, zr1, ToolKind(id=3, name="Титан 6*3")]
+    assert tool_changes.builtin_kind(kinds, "T13") is zr25
+    assert tool_changes.builtin_kind(kinds, "T14") is zr1
+    assert tool_changes.builtin_kind(kinds, "T13/T40/T50") is zr25
+    assert tool_changes.builtin_kind(kinds, "T40/T50") is None
+    # Довідник має перевагу: T13 вписано іншому типу — береться довідник.
+    custom = ToolKind(id=4, name="Свій", sc_names="T13")
+    event = MachineToolEvent(machine_id=1, place=5, kind="remaining_up", at=datetime(2026, 12, 8),
+                             before_json='{"tool_names": "T13/T40/T50"}', after_json="{}")
+    assert tool_changes.kind_for_event(event, kinds + [custom]) is custom
+    assert tool_changes.kind_for_event(event, kinds) is zr25
 
 
 def test_sheet_write_reports_missing_block_and_keeps_waiting(db_session):
@@ -428,11 +466,11 @@ def test_admin_turns_sheet_write_on_and_off(app_db):  # noqa: F811
     client = MiniClient(app)
     client.login(*ADMIN)
     status, _, html = client.post("/tools/settings/sheet", {"action": "on"})
-    assert status == 200 and "Увімкнено з" in html
+    assert status == 200 and "Пише заміни з 08.12.26" in html
     with session_factory() as db:
         assert tool_sheet.enabled_since(db) is not None
     status, _, html = client.post("/tools/settings/sheet", {"action": "off"})
-    assert status == 200 and "Увімкнено з" not in html
+    assert status == 200 and "Пише заміни з" not in html
     with session_factory() as db:
         assert tool_sheet.enabled_since(db) is None
     client.login(*OPERATOR)
@@ -565,3 +603,28 @@ def test_settings_access_list_limits_who_configures(app_db):  # noqa: F811
     assert status == 200 and "Хто керує налаштуваннями" not in html and "tab=settings" not in html
     status, _, _ = other_client.post("/tools/settings/rule", {"key": "reset", "mode": "off"})
     assert status == 403
+
+
+def test_mcp_tool_changes_says_why_each_change_is_not_in_the_sheet(db_session):
+    from app.services import tool_sheet
+    from app.services.mcp_tools_machine_files import tool_tool_changes
+
+    _machine(db_session, "350i-Boris", 3)
+    kind = ToolKind(name="Циркон 6*2,5")
+    db_session.add(kind)
+    db_session.commit()
+    done = tool_changes.add_manual(db_session, kind_id=kind.id, machine_id=3, changed_at=datetime(2026, 12, 8, 9),
+                                   hours=40, operator="R", note="", user_id=None)
+    done.import_key = "2026:0:9"
+    tool_changes.add_manual(db_session, kind_id=kind.id, machine_id=3, changed_at=datetime(2026, 12, 8, 10),
+                            hours=41, operator="R", note="", user_id=None)
+    db_session.add(ToolChange(kind_label="T77", machine_id=3, machine_label="350i-Boris", source="machine",
+                              changed_at=datetime(2026, 12, 8, 11), created_at=datetime.now()))
+    db_session.commit()
+    out = tool_tool_changes(db_session, {})
+    states = sorted(r["стан"] for r in out["заміни"])
+    assert states == ["тип не впізнано", "у таблиці (2026:0:9)", "чекає запису (див. звіт)"]
+    assert out["запис_у_таблицю"] == "з 08.12.26" and out["чекають"] == 1
+    tool_sheet.set_enabled(db_session, False)
+    db_session.commit()
+    assert "вимкнено" in tool_tool_changes(db_session, {})["запис_у_таблицю"]
