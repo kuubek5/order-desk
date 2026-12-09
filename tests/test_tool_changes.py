@@ -687,3 +687,14 @@ def test_confirm_unknown_change_without_type_is_refused(db_session):
     db_session.commit()
     with pytest.raises(ValueError, match="оберіть тип"):
         tool_changes.confirm(db_session, change.id, None, None)
+
+
+@pytest.mark.parametrize("before, hours", [
+    ({"service_life": 70.0, "remaining": 12.5}, 57.5),
+    ({"service_life": 25.0, "remaining": 25.0}, 0.0),
+    ({"service_life": 70.0, "remaining": None}, None),
+    ({"service_life": 10.0, "remaining": 12.0}, None),
+    ({}, None),
+])
+def test_smartcontrol_hours_are_limit_minus_remaining_before_change(before, hours):
+    assert tool_changes.sc_worked_hours(before) == hours

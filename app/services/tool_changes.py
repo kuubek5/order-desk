@@ -292,6 +292,17 @@ def _fmt_hours(value: Optional[float]) -> str:
     return f"{rounded:.1f}".replace(".", ",")
 
 
+def sc_worked_hours(before: dict) -> Optional[float]:
+    """SmartControl: `ServiceLife` — заданий ліміт годин (напр. 70), `ServiceLifeRemaining`
+    — скільки годин з нього лишилось (власник 09.12.26). Напрацювання знятої фрези =
+    ліміт − залишок ДО заміни. Немає чисел чи вийшло від'ємне — None, не вгадуємо."""
+    life, left = before.get("service_life"), before.get("remaining")
+    if not isinstance(life, (int, float)) or not isinstance(left, (int, float)):
+        return None
+    worked = float(life) - float(left)
+    return round(worked, 2) if worked >= 0 else None
+
+
 def _from_event(event: MachineToolEvent, kinds: list[ToolKind], machine: Optional[Machine],
                 mode: str) -> ToolChange:
     before = json.loads(event.before_json or "{}")
@@ -303,7 +314,7 @@ def _from_event(event: MachineToolEvent, kinds: list[ToolKind], machine: Optiona
         hours = before.get("run_hours")
         note = f"T{event.place} · лічильник {_fmt_hours(hours)} → {_fmt_hours(after.get('run_hours'))}"
     else:
-        hours = None
+        hours = sc_worked_hours(before)
         note = (f"{names or 'гніздо'} · гніздо {event.place}: залишок "
                 f"{before.get('remaining', '—')} → {after.get('remaining', '—')}")
     return ToolChange(
