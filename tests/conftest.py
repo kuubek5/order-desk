@@ -236,6 +236,23 @@ def _mail_accept_background_inline(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_tools_sheet(monkeypatch):
+    """Таблиця «Фрез» — СПРАВЖНЯ за замовчуванням (`tool_import.DEFAULT_SHEET_ID`),
+    а `sheets.get_client` без ключів у базі бере файл сервісного акаунта з диска.
+    Запис типово ввімкнений (0.21.189), тож тест спостерігача 09.12.26 дописав
+    рядок у робочу таблицю цеху. Тести, яким потрібна таблиця, передають власну
+    підробку (`open_sheet=` / `fetch=`); решта — падає тут, а не пише в цех."""
+    from app.services import tool_import, tool_sheet
+
+    def refuse(*args, **kwargs):
+        raise RuntimeError("тест не відкриває справжню таблицю «Фрез»")
+
+    monkeypatch.setattr(tool_sheet, "_open", refuse)
+    monkeypatch.setattr(tool_import, "_fetch", refuse)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _screen_inbox_in_tmp(tmp_path, monkeypatch):
     """Скринька невідомих екранів пише PNG на ДИСК і памʼятає екрани на ПРОЦЕС.
 

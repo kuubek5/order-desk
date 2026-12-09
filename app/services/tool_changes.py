@@ -75,10 +75,20 @@ def settings_people(db: Session) -> list[int]:
 def can_configure(db: Session, user: Any) -> bool:
     if user is None:
         return False
-    people = settings_people(db)
+    people = _active_people(db, settings_people(db))
     if not people:
         return getattr(user, "role", "") == "адмін"
     return user.id in people
+
+
+def _active_people(db: Session, ids: list[int]) -> list[int]:
+    """Лише живі обліковки: вимкнений чи видалений єдиний у списку інакше
+    замкнув би налаштування для всіх (тоді — знову всі адміни)."""
+    if not ids:
+        return []
+    from app.models import User
+
+    return list(db.scalars(select(User.id).where(User.id.in_(ids), User.is_active.is_(True))))
 
 
 def set_settings_people(db: Session, ids: Iterable[int], by: Any) -> list[int]:
@@ -395,6 +405,8 @@ def confirm(db: Session, change_id: int, kind_id: Optional[int], user_id: Option
         if kind is None:
             raise ValueError("невідомий тип фрези")
         change.kind_id = kind.id
+    if change.kind_id is None:
+        raise ValueError("оберіть тип фрези")
     change.pending = False
     change.created_by_id = change.created_by_id or user_id
     db.commit()

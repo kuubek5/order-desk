@@ -43,15 +43,23 @@ _LOCK = threading.Lock()
 # Власник 08.12.26: «щоб працювало гарантовано» — запис увімкнено типово й
 # пише ВСІ заміни з початку автообліку (0.21.186), незалежно від того, коли
 # натиснули «Дописувати». Історія з таблиці має `import_key` і сюди не йде.
-# Вимикає лише явне «Ні» (значення «0»).
+# Вимикає лише явне «Ні» (значення «0»). Типово — ЛИШЕ у встановленій програмі
+# (`sys.frozen`): dev, тести й копії бази пишуть у справжню «Фрезы» тільки після
+# явного «Дописувати» (09.12.26 тест дописав рядок у робочу таблицю).
 WRITE_FROM = datetime(2026, 12, 8)
 
 
 def enabled_since(db: Session) -> Optional[datetime]:
+    import sys
+
     from app.settings_store import get_setting
 
     raw = (get_setting(db, ENABLED_KEY) or "").strip()
-    return None if raw == "0" else WRITE_FROM
+    if raw == "0":
+        return None
+    if not raw and not getattr(sys, "frozen", False):
+        return None
+    return WRITE_FROM
 
 
 def set_enabled(db: Session, on: bool) -> None:
@@ -162,7 +170,9 @@ def _push(db: Session, open_sheet: Callable[[Session], Any]) -> dict[str, Any]:
         spreadsheet = open_sheet(db)
         sheets = {ws.title: ws for ws in spreadsheet.worksheets()}
     except Exception as exc:  # noqa: BLE001 — мережа/доступ: звіт і повтор наступним проходом
-        logger.warning("Фрези → таблиця: не відкрито — %s", exc)
+        skipped = log_throttle.due("tool_sheet:errors")
+        if skipped is not None:
+            logger.warning("Фрези → таблиця: не відкрито — %s (пропущено %d)", exc, skipped)
         report["помилки"].append(f"таблицю не відкрито: {exc}"[:300])
         _save_report(db, report)
         return report

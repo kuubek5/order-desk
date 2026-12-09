@@ -365,10 +365,15 @@ def test_sheet_write_appends_under_the_block_and_marks_the_change(db_session):
     assert sorted(c.import_key for c in new) == ["2026:0:2", "2026:0:3", "2026:4:2"]
 
 
-def test_sheet_write_is_on_by_default_from_the_start_of_auto_tracking(db_session):
-    """Власник 08.12.26: «гарантовано» — без жодного натискання пишеться все з 08.12."""
+def test_sheet_write_is_on_by_default_from_the_start_of_auto_tracking(db_session, monkeypatch):
+    """Власник 08.12.26: «гарантовано» — без жодного натискання пишеться все з 08.12.
+    Але лише у встановленій програмі: dev і тести без явного «Дописувати» не пишуть."""
+    import sys
+
     from app.services import tool_sheet
 
+    assert tool_sheet.enabled_since(db_session) is None          # dev / тести
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
     assert tool_sheet.enabled_since(db_session) == tool_sheet.WRITE_FROM
     _machine(db_session, "350i-Boris", 3)
     kind = ToolKind(name="Циркон 6*2,5")
@@ -648,6 +653,8 @@ def test_mcp_tool_changes_says_why_each_change_is_not_in_the_sheet(db_session):
     db_session.add(ToolChange(kind_label="T77", machine_id=3, machine_label="350i-Boris", source="machine",
                               changed_at=datetime(2026, 12, 8, 11), created_at=datetime.now()))
     db_session.commit()
+    tool_sheet.set_enabled(db_session, True)
+    db_session.commit()
     out = tool_tool_changes(db_session, {})
     states = sorted(r["стан"] for r in out["заміни"])
     assert states == ["тип не впізнано", "у таблиці (2026:0:9)", "чекає запису (див. звіт)"]
@@ -655,3 +662,28 @@ def test_mcp_tool_changes_says_why_each_change_is_not_in_the_sheet(db_session):
     tool_sheet.set_enabled(db_session, False)
     db_session.commit()
     assert "вимкнено" in tool_tool_changes(db_session, {})["запис_у_таблицю"]
+
+
+def test_access_list_of_only_inactive_people_falls_back_to_admins(db_session):
+    from app.models import User
+
+    owner = User(username="owner", full_name="Owner", role="адмін", password_hash="x", is_active=True)
+    other = User(username="admin2", full_name="Admin 2", role="адмін", password_hash="x", is_active=True)
+    db_session.add_all([owner, other])
+    db_session.commit()
+    tool_changes.set_settings_people(db_session, [owner.id], owner)
+    db_session.commit()
+    assert tool_changes.can_configure(db_session, owner) and not tool_changes.can_configure(db_session, other)
+    owner.is_active = False
+    db_session.commit()
+    assert tool_changes.can_configure(db_session, other)
+
+
+def test_confirm_unknown_change_without_type_is_refused(db_session):
+    _machine(db_session, "350i-Boris", 3)
+    change = ToolChange(kind_label="T77", machine_id=3, machine_label="350i-Boris", source="machine",
+                        changed_at=datetime(2026, 12, 8, 11), created_at=datetime.now())
+    db_session.add(change)
+    db_session.commit()
+    with pytest.raises(ValueError, match="оберіть тип"):
+        tool_changes.confirm(db_session, change.id, None, None)
