@@ -213,6 +213,7 @@ def _material_guard_no_sum3d_thread(monkeypatch):
     from app.services import material_guard
 
     monkeypatch.setattr(material_guard, "SUM3D_SOURCE", False)
+    monkeypatch.setattr(material_guard, "REFRESH_IN_BACKGROUND", False)
 
 
 @pytest.fixture(autouse=True)

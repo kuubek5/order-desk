@@ -644,7 +644,8 @@ def test_disc_with_underscore_gives_one_card_with_the_machine(db_session, tracks
                                   iso_name="1_pmma25_25-a1-x9_2026-12-02_18-08-31.iso"))
     db_session.commit()
     alerts = mg.all_alerts(db_session, datetime(2026, 12, 2, 18, 40), use_cache=False)
-    assert [(a.where, a.disc_key) for a in alerts] == [("250-pmma", "pmma25_25-a1-x9")]
+    # Ключ — без коду матеріалу (`canon_disc_key`, 10.12.26): так його дає і журнал, і верстат.
+    assert [(a.where, a.disc_key) for a in alerts] == [("250-pmma", "25-a1-x9")]
 
 
 def test_calculation_without_parts_is_not_a_program(db_session, tracks, sum3d_journal):
@@ -655,3 +656,111 @@ def test_calculation_without_parts_is_not_a_program(db_session, tracks, sum3d_jo
 
 
 _REAL_LOAD = mg._load_sum3d
+
+
+# ── Швидкість: запит не рахує картки (на проді 2–3 с на опит, 09.12.26) ─────
+
+
+def test_stale_cache_is_recounted_in_background_and_request_gets_the_last(db_session, tracks, monkeypatch):
+    _order(db_session, "emo a3", "02-24-01")
+    _track(tracks, "2_16-Z-Nature-A3-x12_2026-11-17_02-24-01.iso")
+    first = mg.all_alerts(db_session, NOW)               # найперший — синхронно
+    assert len(first) == 1
+    started: list = []
+    monkeypatch.setattr(mg, "REFRESH_IN_BACKGROUND", True)
+    monkeypatch.setattr(mg.threading, "Thread",
+                        lambda **kw: type("T", (), {"start": lambda self: started.append(kw)})())
+    monkeypatch.setattr(mg, "compute", lambda *a, **k: pytest.fail("запит не має рахувати"))
+    monkeypatch.setattr(mg, "_cache", (time.monotonic() - mg.CACHE_SECONDS - 1, mg._cache[1]))
+    again = mg.all_alerts(db_session, NOW)
+    assert [a.order_id for a in again] == [first[0].order_id]
+    assert len(started) == 1 and started[0]["name"] == "kuubmill-guard-refresh"
+    mg.all_alerts(db_session, NOW)                       # потік ще йде — другого не буде
+    assert len(started) == 1
+
+
+def test_agree_hides_the_card_at_once_without_a_recount(db_session, tracks, monkeypatch):
+    user = User(username="op", password_hash="x")
+    db_session.add(user)
+    order = _order(db_session, "emo a3", "02-24-01")
+    _track(tracks, "2_16-Z-Nature-A3-x12_2026-11-17_02-24-01.iso")
+    assert len(mg.all_alerts(db_session, NOW)) == 1
+    monkeypatch.setattr(mg, "REFRESH_IN_BACKGROUND", True)
+    monkeypatch.setattr(mg, "_kick_refresh", lambda db, now: None)
+    mg.acknowledge(db_session, user, layer=mg.LAYER_DISC, order_id=order.id,
+                   disc_key="16-z-nature-a3-x12", whole_disc=False)
+    assert mg.all_alerts(db_session, NOW) == []
+
+
+def test_new_card_is_written_to_the_log_once(db_session, tracks, caplog):
+    import logging
+
+    order = _order(db_session, "emo a3", "02-24-01")
+    _track(tracks, "2_16-Z-Nature-A3-x12_2026-11-17_02-24-01.iso")
+    mg._announced.clear()
+    with caplog.at_level(logging.INFO, logger=mg.logger.name):
+        mg.all_alerts(db_session, NOW)
+        mg.invalidate()
+        mg.all_alerts(db_session, NOW)
+    lines = [r.getMessage() for r in caplog.records if "картка" in r.getMessage()]
+    assert len(lines) == 1 and f"робота {order.id}" in lines[0] and "Маріанна" not in lines[0]
+
+
+def test_letter_verdict_is_judged_once_per_unchanged_work(db_session, monkeypatch):
+    from app.models import EmailMessage
+    from app.services import mail_learn
+
+    email = EmailMessage(uid="1", subject="s", from_address="a@b", body_text="emax", material_color_guess="emo a2",
+                         status="прийнято", received_at=NOW)
+    db_session.add(email)
+    db_session.commit()
+    order = Order(source="email", source_email_id=email.id, client_name="K", material_color="emo a3",
+                  quantity="1", created_at=NOW - timedelta(hours=1))
+    db_session.add(order)
+    db_session.commit()
+    calls: list = []
+
+    def judge(db, e, o, habit):
+        calls.append(o.id)
+        return {"висновок": mail_learn.OTHER_SHADE, "система": "emo a2"}
+
+    monkeypatch.setattr(mail_learn, "_judge", judge)
+    assert len(mg.letter_alerts(db_session, NOW)) == 1
+    assert len(mg.letter_alerts(db_session, NOW)) == 1
+    assert calls == [order.id]
+    order.material_color = "emo a2"
+    db_session.commit()
+    mg.letter_alerts(db_session, NOW)
+    assert calls == [order.id, order.id]
+
+
+
+@pytest.mark.parametrize(("journal_blank", "machine_iso"), [
+    # Sec 10.12.26: позначка верстата зливається з кодом матеріалу.
+    ("zr20_20-monolith-a1-x20", "9ZR20_20-MONOLITH-A1-X20_2026-12-02_18-08-31.iso"),
+    ("pmma18_18-a2-x287", "21----pmma18_18-a2-x287_2026-12-02_18-08-31.iso"),
+    ("zr14_14-monolith-a2-x53", "1_14-MONOLITH-A2-X53_2026-12-02_18-08-31.iso"),
+])
+def test_journal_and_machine_name_of_one_disc_give_one_card(db_session, tracks, sum3d_journal,
+                                                             journal_blank, machine_iso):
+    """Журнал Sum3D дає ім'я файлу диска (`zr20_20-…`), верстат — `9ZR20_20-…`:
+    до 10.12.26 це були два різні «диски» — дві картки на одну роботу, і
+    «Погодити весь диск» на одній не знімав другу."""
+    from app.models import Machine
+
+    user = User(username="op", password_hash="x")
+    db_session.add(user)
+    _lab(db_session, "моно b1" if "a2-x287" not in journal_blank else "pmma a3", "18-08-31", "42700")
+    sum3d_journal.append(_job(CALC, journal_blank))
+    db_session.add(Machine(name="250i-Sec", host="192.168.1.113", port=8765, created_at=CALC))
+    db_session.add(MachineReading(host="192.168.1.113-8765", captured_at=datetime(2026, 12, 2, 18, 30),
+                                  iso_name=machine_iso))
+    db_session.commit()
+    at = datetime(2026, 12, 2, 18, 40)
+    alerts = mg.all_alerts(db_session, at, use_cache=False)
+    # Одна картка. Назву `21----pmma…` з верстата `disc_check` не розбирає —
+    # тоді картка тримається на журналі Sum3D (він розбирає диск чисто).
+    assert len(alerts) == 1 and alerts[0].where in ("250i-Sec", "Sum3D")
+    mg.acknowledge(db_session, user, layer=mg.LAYER_DISC, order_id=alerts[0].order_id,
+                   disc_key=journal_blank, whole_disc=True)
+    assert mg.all_alerts(db_session, at, use_cache=False) == []

@@ -58,6 +58,7 @@ def _tool(name: str = "kmill_fake") -> Tool:
         ("kmill_stl_shapes", {"kind": "міст"}, True),
         ("kmill_stl_shapes", {}, False),
         ("kmill_mail_learn", {"days": 7}, True),
+        ("kmill_material_guard", {"days": 3}, True),
         # Журнал підбору — один запит до бази, вдома.
         ("kmill_selection_journal", {"days": 7}, False),
         # Звірка «Виробітку» — кілька запитів до бази, вдома.

@@ -393,3 +393,28 @@ SHOP_TOOLS = SHOP_TOOLS + (
         isolate=lambda args: True,
     ),
 )
+
+
+def tool_material_guard(db: Session, args: dict) -> dict[str, Any]:
+    from app.services import material_guard_audit
+
+    return material_guard_audit.audit(db, _int_arg(args, "days", default=3, low=1, high=14),
+                                      _int_arg(args, "limit", default=40, low=1, high=200))
+
+
+SHOP_TOOLS = SHOP_TOOLS + (
+    Tool(
+        name="kmill_material_guard",
+        description=(
+            "Сторож матеріалу на проді: чи читаються журнали Sum3D (хвіст сторожа, останній запис, чи "
+            "покриває добу), покриття програм з верстатів (диск у назві / лише через журнал Sum3D / не "
+            "звіряється НІЯК — з переліком), картки зараз і картки за період (той самий код сторожа з "
+            "ширшим вікном), «Погоджено» з іменами, кому сторож увімкнено, час перерахунку по частинах. "
+            "Лише читання."
+        ),
+        schema=_days_limit_schema(3, 14),
+        run=tool_material_guard,
+        # Читає журнали Sum3D на шарах CAM і перераховує картки за дні — окремим процесом.
+        isolate=lambda args: True,
+    ),
+)
