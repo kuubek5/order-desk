@@ -1362,6 +1362,11 @@ class FurnaceOutage(Base):
     last_temp_c: Mapped[Optional[int]] = mapped_column(nullable=True)
     acked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=False), nullable=True, index=True)
     acked_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # Причина (0117, 11.12.26): "" — піч мовчала (старі рядки), "alarm" —
+    # червоне вікно на табло, "aborted" — цикл став посеред програми.
+    reason: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    # Вид вікна («Ошибка») або скільки лишалось до кінця програми.
+    detail: Mapped[str] = mapped_column(String(120), default="", server_default="")
 
 
 class Furnace(Base):

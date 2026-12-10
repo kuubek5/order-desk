@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Optional
 
 import pytest
@@ -231,3 +232,162 @@ def test_admin_access_for_furnace_power(app_db):  # noqa: F811
     with factory() as db:
         user = db.get(User, operator_id)
         assert user.material_guard_access == "" and user.furnace_power_access == "deny"
+
+
+# ── Аварія на табло й обрив циклу (11.12.26, обрив «Бочки» 09.12) ────────────
+
+FRAMES = Path(__file__).parent / "fixtures" / "furnace"
+
+
+@dataclass
+class _Reading:
+    alarm: Optional[str] = None
+
+
+@dataclass
+class _Live(_State):
+    remaining_seconds: Optional[int] = None
+    reading: Optional[_Reading] = None
+
+
+def _live(at: datetime, status: str, remaining: Optional[int], *, alarm: Optional[str] = None,
+          temp: Optional[int] = 1504) -> dict:
+    return {KEY: _Live(attempted_at=at, captured_at=at, status=status, temp_c=temp,
+                       remaining_seconds=remaining, reading=_Reading(alarm=alarm))}
+
+
+@pytest.fixture
+def announced(monkeypatch):
+    calls: list = []
+    monkeypatch.setattr(fp, "announce", lambda db, row: calls.append((row.reason, row.detail)))
+    return calls
+
+
+def test_the_09_12_abort_gives_a_notice_after_two_wait_frames(db_session, announced):
+    """Бойовий випадок: о 02:56 RUN, лишалось 4:36:54; о 02:57 — WAIT (правий
+    лічильник уже 9:22, повна тривалість наступної програми)."""
+    at = datetime(2026, 12, 9, 2, 56, 0)
+    fp.tick(db_session, _live(at, "RUN", 4 * 3600 + 36 * 60 + 54), now=at)
+    w1 = at + timedelta(seconds=60)
+    fp.tick(db_session, _live(w1, "WAIT", 9 * 3600 + 22 * 60, temp=1513), now=w1)
+    assert _outages(db_session) == []  # один кадр — ще не тривога
+    w2 = w1 + timedelta(seconds=12)
+    fp.tick(db_session, _live(w2, "WAIT", 9 * 3600 + 22 * 60, temp=1500), now=w2)
+    [row] = _outages(db_session)
+    assert row.reason == fp.REASON_ABORTED and row.detail == "до кінця лишалось 4:35"
+    assert row.started_at == at and row.recovered_at == w1 and row.last_temp_c == 1504
+    assert announced == [("aborted", "до кінця лишалось 4:35")]
+    fp.tick(db_session, _live(w2 + timedelta(seconds=6), "WAIT", 33720), now=w2 + timedelta(seconds=6))
+    assert len(_outages(db_session)) == 1
+
+
+def test_normal_end_of_program_is_not_an_abort(db_session, announced):
+    at = datetime(2026, 12, 10, 10, 0, 0)
+    fp.tick(db_session, _live(at, "RUN", 40), now=at)
+    for s in (60, 72, 90):
+        fp.tick(db_session, _live(at + timedelta(seconds=s), "WAIT", 33720), now=at + timedelta(seconds=s))
+    assert _outages(db_session) == [] and announced == []
+
+
+def test_one_misread_wait_frame_between_run_frames_is_not_an_abort(db_session, announced):
+    at = datetime(2026, 12, 10, 1, 0, 0)
+    fp.tick(db_session, _live(at, "RUN", 3 * 3600), now=at)
+    fp.tick(db_session, _live(at + timedelta(seconds=6), "WAIT", 3 * 3600), now=at + timedelta(seconds=6))
+    fp.tick(db_session, _live(at + timedelta(seconds=12), "RUN", 3 * 3600 - 12), now=at + timedelta(seconds=12))
+    fp.tick(db_session, _live(at + timedelta(seconds=30), "RUN", 3 * 3600 - 30), now=at + timedelta(seconds=30))
+    assert _outages(db_session) == []
+
+
+def test_long_unsure_stretch_counts_down_the_remaining(db_session, announced):
+    """Між останнім RUN з лічильником і WAIT ішли кадри «?» — залишок рахуємо
+    від часу того кадру, а не беремо застарілий як є."""
+    at = datetime(2026, 12, 10, 1, 0, 0)
+    fp.tick(db_session, _live(at, "RUN", 4 * 60), now=at)
+    for s in (60, 120, 180):
+        fp.tick(db_session, _live(at + timedelta(seconds=s), "?", None), now=at + timedelta(seconds=s))
+    for s in (240, 252):
+        fp.tick(db_session, _live(at + timedelta(seconds=s), "WAIT", 33720), now=at + timedelta(seconds=s))
+    assert _outages(db_session) == []
+
+
+def test_red_window_on_the_panel_is_an_alarm_until_it_closes(db_session, announced):
+    at = datetime(2026, 12, 9, 2, 56, 23)
+    fp.tick(db_session, _live(at, "RUN", 16614, alarm="Предупреждение"), now=at)
+    assert _outages(db_session) == []
+    t = at + timedelta(seconds=12)
+    fp.tick(db_session, _live(t, "RUN", 16600, alarm="Предупреждение"), now=t)
+    [row] = _outages(db_session)
+    assert (row.reason, row.detail, row.started_at, row.recovered_at) == ("alarm", "Предупреждение", at, None)
+    # «Предупреждение» переросло в «Ошибка» — та сама картка, нова новина.
+    for s in (1700, 1712):
+        e = at + timedelta(seconds=s)
+        fp.tick(db_session, _live(e, "WAIT", 33720, alarm="Ошибка", temp=2), now=e)
+    [row] = _outages(db_session)
+    assert row.detail == "Ошибка"
+    assert [a for a in announced if a[0] == "alarm"] == [("alarm", "Предупреждение"), ("alarm", "Ошибка")]
+    closed = at + timedelta(hours=5)
+    fp.tick(db_session, _live(closed, "WAIT", 33720, temp=2), now=closed)
+    assert _outages(db_session)[0].recovered_at == closed
+    notice = [n for n in fp.notices(db_session) if n.reason == "alarm"][0]
+    assert notice.detail == "Ошибка" and notice.recovered_at == closed
+
+
+def test_alarm_detector_on_real_frames():
+    """Кадри 09.12 (зменшені копії зі скриньки екранів, збільшені назад до
+    800×600 — цифр із них не прочитати, але червоне вікно ціле)."""
+    from PIL import Image
+
+    from app import furnace_ocr
+
+    def read(name):
+        return furnace_ocr.read_panel(Image.open(FRAMES / f"{name}.png").convert("RGB"))
+
+    assert read("alarm_warning").alarm == furnace_ocr.ALARM_WARNING
+    error = read("alarm_error")
+    assert error.alarm == furnace_ocr.ALARM_ERROR and error.status == "WAIT"
+    for name in ("run", "wait", "live_138", "live_glued_44"):
+        assert read(name).alarm is None
+
+
+def test_announce_goes_to_telegram_and_the_banner_says_why(db_session, monkeypatch):
+    from app.routers.deps import templates
+    from app.services import desktop_popup, telegram_bot
+
+    sent: list = []
+    monkeypatch.setattr(telegram_bot, "bot_enabled", lambda db: True)
+    monkeypatch.setattr(telegram_bot, "broadcast", lambda db, **kw: sent.append(kw) or 1)
+    monkeypatch.setattr(desktop_popup, "supported", lambda: False)
+    row = FurnaceOutage(furnace_key=KEY, furnace_name="Бочка", started_at=datetime(2026, 12, 9, 3, 24),
+                        detected_at=datetime(2026, 12, 9, 3, 24, 12), last_temp_c=1504,
+                        reason=fp.REASON_ALARM, detail="Ошибка")
+    db_session.add(row)
+    db_session.commit()
+    fp.announce(db_session, row)
+    assert len(sent) == 1 and "Бочка: «Ошибка» на табло" in sent[0]["text"] and "Аварія з 03:24" in sent[0]["text"]
+    html = templates.get_template("_furnace_power.html").render(
+        fp_notices=fp.notices(db_session), fp_now=datetime(2026, 12, 9, 4, 0))
+    assert "аварія на табло — «Ошибка»" in html and "Зрозуміло" in html
+
+
+def test_telegram_does_not_say_open_it_when_the_cycle_was_cut(db_session):
+    at = datetime(2026, 12, 9, 2, 56, 0)
+    db_session.add(FurnaceReading(host=KEY, captured_at=at, status="RUN", temp_c=1504,
+                                  remaining_seconds=4 * 3600 + 36 * 60))
+    db_session.add(FurnaceReading(host=KEY, captured_at=at + timedelta(hours=9), status="RUN", temp_c=1530,
+                                  remaining_seconds=30))
+    db_session.commit()
+    assert fp.left_at_stop(db_session, KEY, at + timedelta(seconds=60)) == 4 * 3600 + 35 * 60
+    assert fp.left_at_stop(db_session, KEY, at + timedelta(hours=9, seconds=60)) is None
+
+
+def test_replay_finds_the_cut_cycle_and_not_the_normal_end(db_session):
+    at = datetime(2026, 12, 9, 2, 56, 0)
+    for when, status, left in [
+        (at, "RUN", 4 * 3600 + 36 * 60), (at + timedelta(minutes=1), "WAIT", 33720),
+        (at + timedelta(hours=20), "RUN", 40), (at + timedelta(hours=20, minutes=1), "WAIT", 33720),
+    ]:
+        db_session.add(FurnaceReading(host=KEY, captured_at=when, status=status, temp_c=1500,
+                                      remaining_seconds=left))
+    db_session.commit()
+    out = fp.replay(db_session, days=3, now=at + timedelta(days=1))
+    assert [c["лишалось"] for c in out["обриви_циклу"]] == ["4:35"] and out["звичайних_кінців_циклу"] == 1

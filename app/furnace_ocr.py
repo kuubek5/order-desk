@@ -35,7 +35,7 @@ import re
 from dataclasses import dataclass, field
 from functools import wraps
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, cast
 
 from PIL import Image
 
@@ -264,6 +264,9 @@ class PanelReading:
     signals: dict[str, Optional[str]] = field(default_factory=dict)
     fields: dict[str, Field] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    # Червоне вікно поверх табло: ALARM_ERROR («Ошибка», «ДАТЧИК ПОВРЕЖДЕН»)
+    # чи ALARM_WARNING («Предупреждение», «СЛИШКОМ БОЛЬШАЯ ТЕМПЕРАТУРА»).
+    alarm: Optional[str] = None
 
     @property
     def ok(self) -> bool:
@@ -582,6 +585,44 @@ def read_status(panel: Image.Image) -> tuple[str, dict[str, Optional[str]]]:
     return votes[0], signals
 
 
+# ── Червоне вікно аварії (09.12.26) ─────────────────────────────────────────
+# Обрив 09.12 о 02:56: поверх табло вікно «Предупреждение / СЛИШКОМ БОЛЬШАЯ
+# ТЕМПЕРАТУРА», о 03:24 — «Ошибка / ДАТЧИК ПОВРЕЖДЕН! ОБРАТИТЕСЬ В СЕРВИСНЫЙ
+# ЦЕНТР!», цикл зупинився на 289-й хвилині з 561. KuubMill мовчав: такого екрана
+# читач не знав. Тіло вікна — суцільна заливка (255, 85, 82), на звичайному
+# табло в цьому місці чорне поле програми (кадри run/wait: 0–120 таких пікселів
+# з 27 000), на обох кадрах аварії — усі 27 000.
+ALARM_RED = (255, 85, 82)
+ALARM_BODY = (170, 190, 620, 250)     # смуга тіла вікна над текстом
+ALARM_TITLE = (150, 150, 640, 172)    # світлий рядок заголовка
+ALARM_MIN_SHARE = 0.6
+# «Ошибка» закінчується на x≈219, «Предупреждение» — на x≈304 (кадри 09.12).
+ALARM_TITLE_LONG_X = 262
+ALARM_ERROR = "Ошибка"
+ALARM_WARNING = "Предупреждение"
+
+
+def read_alarm(panel: Image.Image) -> Optional[str]:
+    """Червоне вікно поверх табло → його вид; None — вікна немає.
+
+    Текст вікна не читаємо (еталонів кирилиці немає): вид — за довжиною
+    заголовка. Не впізнали вид — це все одно аварія, кажемо «Ошибка»: зайва
+    тривога краща за мовчання, кадр лишається в скриньці екранів."""
+    total = (ALARM_BODY[2] - ALARM_BODY[0]) * (ALARM_BODY[3] - ALARM_BODY[1])
+    if _dominant(panel, ALARM_BODY, ALARM_RED) < total * ALARM_MIN_SHARE:
+        return None
+    title = panel.crop(ALARM_TITLE).convert("RGB")
+    right = -1
+    for x in range(title.width):
+        for y in range(title.height):
+            if _ink_dark(cast(tuple[int, int, int], title.getpixel((x, y)))):
+                right = x
+                break
+    if right < 0:
+        return ALARM_ERROR
+    return ALARM_WARNING if ALARM_TITLE[0] + right > ALARM_TITLE_LONG_X else ALARM_ERROR
+
+
 # Рівно дві цифри в кожній позиції: табло малює саме так, і «0:26:59» —
 # це не інший формат, а ознака, що одну цифру ми загубили.
 _TIME_RE = re.compile(r"^(\d{2}):(\d{2}):(\d{2})$")
@@ -625,6 +666,7 @@ def read_panel(image: Image.Image) -> PanelReading:
         return reading
 
     reading.status, reading.signals = read_status(panel)
+    reading.alarm = read_alarm(panel)
 
     for name in ("temp", "remaining", "command", "step"):
         reading.fields[name] = read_zone(panel, name)

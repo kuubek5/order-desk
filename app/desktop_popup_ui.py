@@ -109,6 +109,8 @@ def _fit(text: str, font: tuple, maxw: int) -> str:
 
 
 GUARD_SECONDS = 15 * 60
+# Тривоги (сторож матеріалу, піч) — червоний «!» і висять, доки не клікнуть.
+ALARM_KINDS = ("guard", "furnace")
 
 
 def _guard_icon(Image: Any, ImageDraw: Any) -> Any:
@@ -360,7 +362,7 @@ class PopupUI:
             self.cards[kind] = card
         # Сторож матеріалу — не новина, а тривога: висить, доки оператор не
         # клікне (наведення й так ставить відлік на паузу).
-        card.arm(GUARD_SECONDS if kind == "guard" else settings.seconds, path)
+        card.arm(GUARD_SECONDS if kind in ALARM_KINDS else settings.seconds, path)
         card.draw(count, title, body, flash=flash)
         self.relayout()
         if flash:
@@ -372,7 +374,7 @@ class PopupUI:
         if self.root is None:
             return
         settings = self.get_settings()
-        order = [k for k in ("guard", "lab", "mail") if k in self.cards and not self.cards[k].place_mode]
+        order = [k for k in ("furnace", "guard", "lab", "mail") if k in self.cards and not self.cards[k].place_mode]
         for i, kind in enumerate(order):
             card = self.cards[kind]
             x, y = self._anchor_xy(settings, card.w, card.h, i)
@@ -405,7 +407,7 @@ class PopupUI:
             from PIL import Image, ImageDraw, ImageFont, ImageTk
 
             base = self._icons.get(kind)
-            if base is None and kind == "guard":
+            if base is None and kind in ALARM_KINDS:
                 base = _guard_icon(Image, ImageDraw)
                 self._icons[kind] = base
             if base is None:

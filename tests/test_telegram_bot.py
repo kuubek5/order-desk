@@ -21,7 +21,7 @@ from sqlalchemy.pool import StaticPool
 from app.business_day import business_today
 from app.db import Base
 from app.machine_sisma import read_sisma
-from app.models import Furnace, Order, TelegramOutbox, TelegramWatch
+from app.models import FurnaceReading, Furnace, Order, TelegramOutbox, TelegramWatch
 from app.services import furnace as furnace_service
 from app.services import machines as machine_service
 from app.services import telegram as tg
@@ -375,6 +375,12 @@ def test_furnace_close_and_open_on_real_frames(monkeypatch, tmp_path):
         assert "Відкриється ≈" in closed.text  # run.png має залишок програми
         assert closed.text.startswith("🏭 KMill")
 
+        # Програма добігла кінця: останній рядок RUN — за хвилину до нуля.
+        # (Без нього run.png → wait.png — це RUN із 7.8 год залишку → WAIT,
+        # тобто обрив, і «можна відкривати» не йде — див. наступний тест.)
+        db.add(FurnaceReading(host=target.key, captured_at=base + timedelta(seconds=28), status="RUN",
+                              temp_c=900, remaining_seconds=20))
+        db.commit()
         assert frame_at(30, "wait") == 0
         assert frame_at(42, "wait") == 1
         db.commit()
@@ -382,6 +388,33 @@ def test_furnace_close_and_open_on_real_frames(monkeypatch, tmp_path):
         assert [row.kind for row in rows] == ["furnace_closed", "furnace_open"]
         # Висновок «можна відкривати» несе факт із табло (wait.png — 40 °C).
         assert "На табло зараз 40°" in rows[1].text
+
+
+def test_cut_cycle_is_not_announced_as_ready_to_open(monkeypatch, tmp_path):
+    """09.12.26: піч стала посеред програми (RUN із годинами залишку → WAIT).
+    «Цикл завершено — можна відкривати» тут неправда; тривогу шле furnace_power."""
+    monkeypatch.setattr(furnace_service, "frames_root", lambda: tmp_path)
+    base = datetime.now().replace(microsecond=0)
+    with _session() as db:
+        db.add(Furnace(name="Піч 1", host="192.168.1.76", port=5900, enabled=True,
+                       sort_order=0, created_at=base))
+        db.commit()
+        target = furnace_service.configured_targets(db)[0]
+
+        def frame_at(seconds, name):
+            furnace_service.poll_target(
+                db, target, None, now=base + timedelta(seconds=seconds), frame=_furnace_frame(name)
+            )
+            return bot.watch_tick(db, base + timedelta(seconds=seconds))
+
+        frame_at(0, "wait")
+        frame_at(6, "run")
+        frame_at(18, "run")
+        frame_at(30, "wait")
+        assert frame_at(42, "wait") == 0
+        db.commit()
+        kinds = [row.kind for row in db.scalars(select(TelegramOutbox).order_by(TelegramOutbox.id))]
+        assert kinds == ["furnace_closed"]
 
 
 def test_unreadable_furnace_frame_is_not_an_observation(monkeypatch, tmp_path):

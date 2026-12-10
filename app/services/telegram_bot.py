@@ -1763,7 +1763,7 @@ def observe(db: Session, key: str, state: str, observed_at: datetime) -> Optiona
         return Transition(key=key, old=old, new=state, at=pending[1])
 
 
-def _furnace_message(card, transition: Transition) -> Optional[tuple[str, str, timedelta]]:
+def _furnace_message(card, transition: Transition, aborted: bool = False) -> Optional[tuple[str, str, timedelta]]:
     name = f"<b>{_e(card.target.name)}</b>"
     if transition.old == "WAIT" and transition.new == "RUN":
         text = f"{KMILL_PREFIX} · 🔥 {name} закрилась — цикл пішов."
@@ -1775,6 +1775,10 @@ def _furnace_message(card, transition: Transition) -> Optional[tuple[str, str, t
             )
         return "furnace_closed", text, timedelta(hours=1)
     if transition.old == "RUN" and transition.new == "WAIT":
+        if aborted:
+            # Обрив (лишалось чимало) оголошує `furnace_power` тривогою —
+            # «можна відкривати» тут було б неправдою (09.12.26).
+            return None
         text = f"{KMILL_PREFIX} · ✅ {name}: цикл завершено — можна відкривати."
         # Температура — факт з табло поруч із висновком: програму могли й
         # зупинити посеред нагріву, і тоді «можна відкривати» без числа
@@ -1986,7 +1990,12 @@ def watch_tick(db: Session, now: Optional[datetime] = None) -> int:
         transition = observe(db, f"furnace:{card.key}", card.status, state.captured_at)
         if transition is None:
             continue
-        message = _furnace_message(card, transition)
+        aborted = False
+        if transition.old == STATUS_RUN and transition.new == STATUS_WAIT:
+            from app.services.furnace_power import left_at_stop
+
+            aborted = left_at_stop(db, card.key, transition.at) is not None
+        message = _furnace_message(card, transition, aborted)
         if message is None:
             continue
         kind, text, ttl = message
