@@ -128,7 +128,8 @@ def _pairs(db: Session, now: datetime, hours: float, deep_jobs: list[Any], limit
     return {**counts, "приклади_не_порівняно": gaps}
 
 
-def _card(alert: mg.Alert, acked: dict[int, tuple[str, str]]) -> dict[str, Any]:
+def _card(alert: mg.Alert, acked: dict[int, tuple[str, str]],
+          disc_acked: frozenset[tuple[str, str]] = frozenset()) -> dict[str, Any]:
     out: dict[str, Any] = {
         "шар": "диск" if alert.layer == mg.LAYER_DISC else "лист",
         "робота": alert.order_id, "клієнт_чи_наряд": alert.client, "кількість": alert.quantity,
@@ -138,6 +139,8 @@ def _card(alert: mg.Alert, acked: dict[int, tuple[str, str]]) -> dict[str, Any]:
     }
     if alert.order_id in acked:
         out["погоджено"] = {"хто": acked[alert.order_id][0], "коли": acked[alert.order_id][1]}
+    elif (alert.layer, f"{alert.disc_family}|{alert.disc_key}") in disc_acked:
+        out["погоджено"] = {"весь_диск": alert.disc_ack}
     return out
 
 
@@ -151,6 +154,7 @@ def audit(db: Session, days: int = 3, limit: int = 40) -> dict[str, Any]:
     acked = {a.order_id: (users.get(a.operator_id or 0, "?"), a.created_at.isoformat(sep=" ", timespec="minutes"))
              for a in acks if a.order_id is not None}
 
+    disc_acked = frozenset(mg._acked(db)[1])
     hours = days * 24
     started = time.perf_counter()
     current = mg._filter(db, mg.compute(db, now, sum3d_jobs=guard_jobs))
@@ -170,13 +174,13 @@ def audit(db: Session, days: int = 3, limit: int = 40) -> dict[str, Any]:
         "журнали_Sum3D": journals,
         "покриття_програм": _coverage(db, since, deep_jobs, limit),
         "звірка_пар": _pairs(db, now, hours, deep_jobs, limit),
-        "картки_зараз": [_card(a, acked) for a in current],
+        "картки_зараз": [_card(a, acked, disc_acked) for a in current],
         "картки_за_період": {
             "усього": len(cards),
             "диск": sum(1 for a in cards if a.layer == mg.LAYER_DISC),
             "лист": sum(1 for a in cards if a.layer == mg.LAYER_LETTER),
-            "погоджено": sum(1 for a in cards if a.order_id in acked),
-            "список": [_card(a, acked) for a in cards[:limit]],
+            "погоджено": sum(1 for a in cards if "погоджено" in _card(a, acked, disc_acked)),
+            "список": [_card(a, acked, disc_acked) for a in cards[:limit]],
         },
         "погоджено_останні": [
             {"робота": a.order_id, "весь_диск": a.disc_key if a.order_id is None else None, "шар": a.layer,

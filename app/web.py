@@ -921,6 +921,41 @@ def _desktop_popup_worker(stop_event: Event) -> None:
         stop_event.wait(DESKTOP_POPUP_INTERVAL_SECONDS)
 
 
+MATERIAL_GUARD_INITIAL_DELAY_SECONDS = 25
+MATERIAL_GUARD_INTERVAL_SECONDS = 15
+
+
+def _material_guard_worker(stop_event: Event) -> None:
+    """Сторож матеріалу у фоні (власник 10.12.26: «одразу миттєво повідомляє
+    оператора»). Раз на 15 с перераховує картки (кеш черги завжди свіжий) і
+    НОВУ картку показує власним вікном KuubMill поверх усіх програм — оператор
+    у Sum3D черги не бачить, а прихована вкладка її не опитує. Лише коли
+    сторож увімкнено хоч комусь і на цьому ПК увімкнено спливаюче вікно;
+    правило присутності браузера тут НЕ діє — це тривога, не новина."""
+    from app.services import desktop_popup as dp
+    from app.services import material_guard as mg
+
+    if stop_event.wait(MATERIAL_GUARD_INITIAL_DELAY_SECONDS):
+        return
+    shown: set[str] = set()
+    while not stop_event.is_set():
+        try:
+            with SessionLocal() as db:
+                fresh, visible = mg.watch_pass(db, shown)
+                popup_on = dp.supported() and dp.load_settings(db).enabled
+            if fresh:
+                title, body = mg.popup_text(fresh, len(visible))
+                logger.info(
+                    "Сторож матеріалу: вікно %s — %d нових карток (усього %d)",
+                    "показано" if popup_on else "вимкнено на цьому ПК", len(fresh), len(visible),
+                )
+                if popup_on:
+                    dp.get_popup_ui().show("guard", len(visible), title, body, "/")
+        except Exception:
+            logger.exception("Сторож матеріалу: збій фонового проходу")
+        stop_event.wait(MATERIAL_GUARD_INTERVAL_SECONDS)
+
+
 def _system_load_worker(stop_event: Event) -> None:
     """Раз на кілька секунд міряти навантаження системи в пам'ять процесу.
     Перший `cpu_percent` віддає 0 (нема попереднього зрізу), тому семплер
@@ -1685,6 +1720,7 @@ async def lifespan(_: FastAPI):
         _BackgroundWorker("kuubmill-vyrobitok-freeze", _vyrobitok_freeze_worker),
         _BackgroundWorker("kuubmill-stats-forecast", _stats_forecast_worker),
         _BackgroundWorker("kuubmill-desktop-popup", _desktop_popup_worker),
+        _BackgroundWorker("kuubmill-material-guard", _material_guard_worker),
         _BackgroundWorker("kuubmill-stl-height", _stl_height_worker),
         _BackgroundWorker("kuubmill-board-models", _board_models_worker),
         _BackgroundWorker("kuubmill-program-tracks", _program_tracks_worker),

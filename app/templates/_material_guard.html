@@ -19,8 +19,8 @@
     {% if a.disc_key %}
     <button type="button" class="mguard-btn mguard-disc"
             hx-post="/material-guard/ack" hx-target="#mguard-slot" hx-swap="innerHTML"
-            hx-vals='{{ {"layer": a.layer, "order_id": a.order_id, "disc_key": a.disc_key, "scope": "disc"} | tojson }}'
-            title="Диск названо неправильно — зняти картки всіх робіт на диску {{ a.disc_key }} і не показувати нових">
+            hx-vals='{{ {"layer": a.layer, "order_id": a.order_id, "disc_key": a.disc_ack, "scope": "disc"} | tojson }}'
+            title="Диск названо неправильно — зняти картки всіх робіт на диску {{ a.disc_key }}{% if a.disc_family %} ({{ a.disc_family }}){% endif %} і не показувати нових">
         Погодити весь диск</button>
     {% endif %}
 </div>

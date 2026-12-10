@@ -108,6 +108,19 @@ def _fit(text: str, font: tuple, maxw: int) -> str:
     return text.rstrip(" ·") + "…"
 
 
+GUARD_SECONDS = 15 * 60
+
+
+def _guard_icon(Image: Any, ImageDraw: Any) -> Any:
+    """Червоний знак «!» для сторожа матеріалу (окремого файлу іконки немає)."""
+    size = 96
+    img = Image.new("RGBA", (size, size), (214, 64, 58, 255))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((42, 16, 54, 62), radius=6, fill=(255, 244, 236, 255))
+    d.ellipse((41, 68, 55, 82), fill=(255, 244, 236, 255))
+    return img
+
+
 class _Card:
     """Одне вікно-сповіщення (Toplevel)."""
 
@@ -345,7 +358,9 @@ class PopupUI:
                 card.destroy()
             card = _Card(self, kind)
             self.cards[kind] = card
-        card.arm(settings.seconds, path)
+        # Сторож матеріалу — не новина, а тривога: висить, доки оператор не
+        # клікне (наведення й так ставить відлік на паузу).
+        card.arm(GUARD_SECONDS if kind == "guard" else settings.seconds, path)
         card.draw(count, title, body, flash=flash)
         self.relayout()
         if flash:
@@ -357,7 +372,7 @@ class PopupUI:
         if self.root is None:
             return
         settings = self.get_settings()
-        order = [k for k in ("lab", "mail") if k in self.cards and not self.cards[k].place_mode]
+        order = [k for k in ("guard", "lab", "mail") if k in self.cards and not self.cards[k].place_mode]
         for i, kind in enumerate(order):
             card = self.cards[kind]
             x, y = self._anchor_xy(settings, card.w, card.h, i)
@@ -390,6 +405,9 @@ class PopupUI:
             from PIL import Image, ImageDraw, ImageFont, ImageTk
 
             base = self._icons.get(kind)
+            if base is None and kind == "guard":
+                base = _guard_icon(Image, ImageDraw)
+                self._icons[kind] = base
             if base is None:
                 base = Image.open(self.icon_dir / f"notify-{'crown' if kind == 'lab' else 'mail'}.png").convert("RGBA")
                 self._icons[kind] = base

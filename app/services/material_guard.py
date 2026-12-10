@@ -48,8 +48,9 @@ RECENT_HOURS = 24
 CACHE_SECONDS = 20.0
 # Хвіст журналу Sum3D: доба проєктів — сотні КБ навіть із довгими переліками деталей.
 SUM3D_TAIL_BYTES = 1024 * 1024
-# Журнали лежать на шарі CAM: перечитуємо не частіше, ніж раз на хвилину.
-SUM3D_TTL_SECONDS = 60.0
+# Журнали лежать на ПК CAM (на проді — локальний диск, 1 МБ хвоста): раз на 30 с,
+# щоб від прорахунку на чужому диску до вікна оператора минало менше хвилини.
+SUM3D_TTL_SECONDS = 30.0
 # Прохід, що висить довше (SMB без таймауту), лишаємо зомбі й починаємо новий.
 SUM3D_DEADLINE_SECONDS = 300.0
 SUM3D_WHERE = "Sum3D"
@@ -72,7 +73,6 @@ _refresh_busy = False
 _refresh_since = 0.0
 _refresh_gen = 0
 _last_timing: dict[str, float] = {}    # останній перерахунок по частинах, мс
-_announced: set[str] = set()           # картки, про які вже написали в лог
 _letter_memo: dict[tuple, Optional[tuple[str, str]]] = {}
 _letter_memo_at = 0.0
 LETTER_MEMO_SECONDS = 600.0            # правила картки листа могли змінитись — раз на 10 хв судимо наново
@@ -97,6 +97,7 @@ class Alert:
     actual_label: str
     reasons: list[str] = field(default_factory=list)
     disc_key: str = ""
+    disc_family: str = ""             # матеріал диска («Цирконій»), порожньо — не з назви
     program: str = ""
     where: str = ""                   # верстат або «тека програм»
     seen_at: Optional[datetime] = None
@@ -104,6 +105,11 @@ class Alert:
     @property
     def key(self) -> str:
         return f"{self.layer}:{self.order_id}:{self.disc_key}"
+
+    @property
+    def disc_ack(self) -> str:
+        """Що шле «Погодити весь диск»: матеріал + диск (`Цирконій|25-a1-x9`)."""
+        return f"{self.disc_family}|{self.disc_key}" if self.disc_family else self.disc_key
 
     @property
     def title(self) -> str:
@@ -142,6 +148,25 @@ def disc_reasons(disc: disc_check.ProgramDisc, order: Order) -> list[str]:
 _CODE_PREFIX = re.compile(r"^[a-z]+\d+_(?=\d)")
 
 
+def split_ack_key(stored: Optional[str]) -> tuple[str, str]:
+    """Збережений ключ «весь диск» → (матеріал, диск). Новий формат —
+    `Цирконій|25-a1-x9`; старий (до 11.12.26) — сира назва: матеріал беремо з
+    коду (`pmma25_25-a1-x9` → ПММА), а без коду (`25-a1-x9`) він невідомий."""
+    text = (stored or "").strip()
+    if "|" in text:
+        family, _, rest = text.partition("|")
+        return family, canon_disc_key(rest)
+    disc = disc_check.program_disc(f"0_{text}_2000-01-01_00-00-00.iso") if text else None
+    return (disc.family or "") if disc else "", canon_disc_key(text)
+
+
+def same_disc(fam_a: str, fam_b: str) -> bool:
+    """Той самий фізичний диск за матеріалом: збіг або в обох невідомо.
+    Невідомий з одного боку — НЕ той самий: заглушити чужий матеріал гірше,
+    ніж показати зайву картку (рев'ю 11.12.26: ПММА x9 і цирконій x9)."""
+    return fam_a == fam_b
+
+
 def canon_disc_key(key: Optional[str]) -> str:
     """Один ключ на фізичний диск, звідки б не прийшла назва (10.12.26).
 
@@ -153,7 +178,8 @@ def canon_disc_key(key: Optional[str]) -> str:
     відкидаємо — лишається `20-monolith-a1-x20`."""
     text = (key or "").strip().lower()
     text = re.sub(r"^\d+_", "", text)                        # позначка `0_`, `1_`
-    text = re.sub(r"^[\d-]+(?=[a-z]+\d+_\d)", "", text)       # позначка `9`, `21----` перед кодом
+    text = re.sub(r"^[a-z]\d+_(?=[a-z]+\d+_\d)", "", text)   # склад `d98_` перед кодом
+    text = re.sub(r"^[\d+-]+(?=[a-z]+\d+_\d)", "", text)      # позначка `9`, `21----`, `++++` перед кодом
     return _CODE_PREFIX.sub("", text)                         # код матеріалу з висотою `zr20_`
 
 
@@ -226,7 +252,7 @@ def _load_sum3d(gen: int = 0) -> None:
                 _sum3d_busy = False
 
 
-def _sum3d_jobs() -> list[Any]:
+def _sum3d_jobs(block: bool = False) -> list[Any]:
     """Останній знімок журналів Sum3D, без очікування. Застарів (старший за
     `SUM3D_TTL_SECONDS`) — один фоновий потік перечитує, а запит бере те, що
     є: перше звернення після старту бачить порожньо, наступне (за 20 с) — журнал.
@@ -248,6 +274,12 @@ def _sum3d_jobs() -> list[Any]:
     if hung:
         _warn_sum3d("sum3d-hung", "прохід журналу Sum3D висить понад %d с, починаю новий",
                     int(SUM3D_DEADLINE_SECONDS))
+    if start and block:
+        # Фоновий воркер сторожа: читаємо тут же, щоб прохід бачив прорахунок,
+        # зроблений щойно, а не знімок до нього (рев'ю 11.12.26).
+        _load_sum3d(gen)
+        with _sum3d_lock:
+            return list(_sum3d_cache[1])
     if start:
         try:
             threading.Thread(target=_load_sum3d, args=(gen,), name="kuubmill-guard-sum3d", daemon=True).start()
@@ -343,10 +375,14 @@ def disc_alerts(db: Session, now: datetime, **kw: Any) -> list[Alert]:
                 layer=LAYER_DISC, order_id=order.id, client=order.client_name or order.work_order_no or "",
                 quantity=(order.quantity or "").strip(), ordered=order.material_color or "",
                 ordered_label=_label(order.material_color), actual=disc.head,
-                actual_label=_label(disc.head), reasons=reasons, disc_key=canon_disc_key(disc.key),
+                actual_label=_label(disc.head), reasons=reasons, disc_key=canon_disc_key(disc.head),
+                disc_family=disc.family or "",
                 program=program, where=where, seen_at=seen,
             ))
     return alerts
+
+
+_MISS: Any = object()
 
 
 def letter_alerts(db: Session, now: datetime, *, hours: float = RECENT_HOURS) -> list[Alert]:
@@ -373,11 +409,10 @@ def letter_alerts(db: Session, now: datetime, *, hours: float = RECENT_HOURS) ->
             continue
         # Вердикт листа змінюється лише разом із вписаним чи з листом: без
         # пам'яті кожен прохід (раз на 20 с) заново судив усі листи доби.
-        key = (order.id, order.material_color, order.client_name, email.id,
-               email.material_color_guess, email.body_text and len(email.body_text))
-        if key in _letter_memo:
-            found = _letter_memo[key]
-        else:
+        key = (order.id, order.material_color, order.client_name, email.id, email.subject,
+               email.material_color_guess, hash(email.body_text or ""), email.attachments_status)
+        found = _letter_memo.get(key, _MISS)
+        if found is _MISS:
             row = mail_learn._judge(db, email, order, None)
             ok = row["висновок"] in (mail_learn.OTHER_MATERIAL, mail_learn.OTHER_SHADE) and row["система"]
             found = (row["висновок"], row["система"]) if ok else None
@@ -394,8 +429,9 @@ def letter_alerts(db: Session, now: datetime, *, hours: float = RECENT_HOURS) ->
             reasons=[f"{reason}: у листі {system}, вписано {order.material_color}"],
             seen_at=order.created_at,
         ))
-    _letter_memo.clear()
-    _letter_memo.update(memo)
+    if hours == RECENT_HOURS:  # звірка заднім числом пам'ять робочого вікна не підміняє
+        _letter_memo.clear()
+        _letter_memo.update(memo)
     return alerts
 
 
@@ -406,23 +442,45 @@ def _acked(db: Session) -> tuple[set[tuple[str, int]], set[tuple[str, str]]]:
         if ack.order_id is not None:
             orders.add((ack.layer, ack.order_id))
         elif ack.disc_key:
-            discs.add((ack.layer, canon_disc_key(ack.disc_key)))
+            family, rest = split_ack_key(ack.disc_key)
+            discs.add((ack.layer, f"{family}|{rest}"))
     return orders, discs
 
 
 def _filter(db: Session, found: list[Alert]) -> list[Alert]:
     """Прибрати «Погоджено» і повтори; найновіші першими."""
     by_order, by_disc = _acked(db)
-    seen: set[str] = set()
+    # Повтор — та сама робота й той самий диск з іншого джерела (журнал і
+    # верстат). Матеріал невідомий з одного боку (`++++pmma18_…` на верстаті)
+    # — теж повтор: це лише дублікат картки, а не заглушення.
+    kept: dict[tuple[str, int, str], list[str]] = {}
     out: list[Alert] = []
     for alert in sorted(found, key=lambda a: a.seen_at or datetime.min, reverse=True):
-        if alert.key in seen or (alert.layer, alert.order_id) in by_order:
+        if (alert.layer, alert.order_id) in by_order:
             continue
-        if alert.disc_key and (alert.layer, canon_disc_key(alert.disc_key)) in by_disc:
+        if alert.disc_key and (alert.layer, f"{alert.disc_family}|{alert.disc_key}") in by_disc:
             continue
-        seen.add(alert.key)
+        families = kept.setdefault((alert.layer, alert.order_id, alert.disc_key), [])
+        if any(f == alert.disc_family or not f or not alert.disc_family for f in families):
+            continue
+        families.append(alert.disc_family)
         out.append(alert)
     return out
+
+
+def _layer(layer: str, run: Any) -> list[Alert]:
+    """Один шар; збій (дивний лист, нерозібрана назва) не валить другий і не
+    стирає картки: лишаються попередні картки цього шару, WARNING через глушник
+    (рев'ю 11.12.26: інакше старі картки висіли б вічно, а нових не було б)."""
+    try:
+        return run()
+    except Exception as exc:  # noqa: BLE001 — попередні картки шару лишаються
+        skipped = log_throttle.due(f"material-guard:layer-{layer}")
+        if skipped is not None:
+            logger.warning("Сторож матеріалу: шар %s не порахувався (%r)%s — лишаю попередні картки",
+                           layer, exc, f" (ще {skipped} разів відтоді)" if skipped else "")
+        with _cache_lock:
+            return [a for a in _cache[1] if a.layer == layer]
 
 
 def compute(db: Session, now: Optional[datetime] = None, *,
@@ -430,9 +488,9 @@ def compute(db: Session, now: Optional[datetime] = None, *,
     """Сирі картки обох шарів (без «Погоджено») + час частин у `_last_timing`."""
     now = now or datetime.now()
     t0 = time.perf_counter()
-    discs = disc_alerts(db, now, sum3d_jobs=sum3d_jobs)
+    discs = _layer(LAYER_DISC, lambda: disc_alerts(db, now, sum3d_jobs=sum3d_jobs))
     t1 = time.perf_counter()
-    letters = letter_alerts(db, now)
+    letters = _layer(LAYER_LETTER, lambda: letter_alerts(db, now))
     t2 = time.perf_counter()
     _last_timing.clear()
     _last_timing.update({"диск_мс": round((t1 - t0) * 1000), "листи_мс": round((t2 - t1) * 1000),
@@ -443,23 +501,21 @@ def compute(db: Session, now: Optional[datetime] = None, *,
 def _announce(found: list[Alert]) -> None:
     """Нова картка — рядок INFO у лозі: що сторож показав, видно й заднім числом
     (самі картки ніде не зберігаються, лише «Погоджено»). Без імені клієнта."""
-    keys = {a.key for a in found}
     for alert in found:
-        if alert.key in _announced:
-            continue
         logger.info("Сторож матеріалу: картка «%s» — робота %s, замовлено «%s», %s «%s» (%s; %s; %s)",
                     alert.title, alert.order_id, alert.ordered,
                     "диск" if alert.layer == LAYER_DISC else "у листі", alert.actual,
                     "; ".join(alert.reasons), alert.where or "лист", alert.program or "—")
-    _announced.intersection_update(keys)
-    _announced.update(keys)
 
 
-def _store(found: list[Alert]) -> None:
+def _store(found: list[Alert], gen: Optional[int] = None) -> None:
+    """Покласти перераховане. Прохід-зомбі (висів довше дедлайну, замість нього
+    вже пішов новий) свій старіший результат не кладе."""
     global _cache
     with _cache_lock:
+        if gen is not None and gen != _refresh_gen:
+            return
         _cache = (time.monotonic(), found)
-    _announce(found)
 
 
 def _refresh_worker(gen: int) -> None:
@@ -468,7 +524,7 @@ def _refresh_worker(gen: int) -> None:
         from app.db import SessionLocal
 
         with SessionLocal() as db:
-            _store(compute(db))
+            _store(compute(db), gen)
         if _last_timing.get("усього_мс", 0) > 5000:
             skipped = log_throttle.due("material-guard:slow")
             if skipped is not None:
@@ -525,6 +581,50 @@ def all_alerts(db: Session, now: Optional[datetime] = None, *, use_cache: bool =
         with _cache_lock:
             found = _cache[1]
     return _filter(db, list(found))
+
+
+POPUP_SHOWN_MAX = 2000
+
+
+def watch_pass(db: Session, shown: set[str], now: Optional[datetime] = None) -> tuple[list[Alert], list[Alert]]:
+    """Фоновий прохід (воркер `kuubmill-material-guard`, раз на 15 с): перерахувати
+    картки — кеш черги тоді завжди свіжий — і віддати НОВІ для спливаючого вікна
+    KuubMill поверх усіх програм (власник 10.12.26: «одразу миттєво повідомляє
+    оператора»; картка в черзі не видна, поки оператор у Sum3D, а прихована
+    вкладка браузера черги не опитує). Лише шари, увімкнені хоч одному активному
+    оператору. Повертає (нові, усі видимі)."""
+    found = compute(db, now, sum3d_jobs=_sum3d_jobs(block=True))
+    _store(found)
+    alerts = _filter(db, found)
+    people = db.scalars(select(User).where(User.is_active.is_(True))).all()
+    layers = set()
+    if any(disc_layer_on(u) for u in people):
+        layers.add(LAYER_DISC)
+    if any(letter_layer_on(u) for u in people):
+        layers.add(LAYER_LETTER)
+    visible = [a for a in alerts if a.layer in layers]
+    fresh = [a for a in visible if a.key not in shown]
+    if len(shown) > POPUP_SHOWN_MAX:
+        shown.intersection_update(a.key for a in alerts)
+    shown.update(a.key for a in fresh)
+    _announce(fresh)
+    return fresh, visible
+
+
+def popup_text(fresh: list[Alert], total: int) -> tuple[str, str]:
+    """Заголовок і рядок спливаючого вікна (без імені клієнта — лише робота)."""
+    # Вікно вміщує по рядку на заголовок і опис (решта — «…»), тому головне
+    # першим: що на диску й що замовлено; кількість — у значку іконки.
+    first = fresh[0]
+    who = first.client or f"робота {first.order_id}"
+    title = f"{first.title}: {who}"
+    if first.layer == LAYER_DISC:
+        body = f"{first.actual_label} замість {first.ordered_label}"
+    else:
+        body = f"У листі {first.actual_label}, вписано {first.ordered_label}"
+    if len(fresh) > 1:
+        body += f" · і ще {len(fresh) - 1}"
+    return title, body
 
 
 def invalidate() -> None:
@@ -585,7 +685,8 @@ def acknowledge(db: Session, user: Optional[User], *, layer: str, order_id: Opti
 
     if layer not in (LAYER_DISC, LAYER_LETTER):
         raise ValueError("layer")
-    key = canon_disc_key(disc_key)[:160] or None
+    family, rest = split_ack_key(disc_key)
+    key = (f"{family}|{rest}" if family else rest)[:160] or None
     if whole_disc and not key:
         raise ValueError("disc_key")
     db.add(MaterialGuardAck(order_id=None if whole_disc else order_id, disc_key=key, layer=layer,
@@ -599,5 +700,5 @@ def acknowledge(db: Session, user: Optional[User], *, layer: str, order_id: Opti
     mark_stale()  # «Погоджено» й так відфільтровано на запиті — без 2 с очікування
 
 
-__all__ = ["Alert", "all_alerts", "alerts_for", "acknowledge", "invalidate", "mark_stale", "compute", "disc_reasons",
+__all__ = ["Alert", "watch_pass", "popup_text", "all_alerts", "alerts_for", "acknowledge", "invalidate", "mark_stale", "compute", "disc_reasons",
            "orders_on_day", "recent_programs", "VIEWS", "LAYER_DISC", "LAYER_LETTER"]

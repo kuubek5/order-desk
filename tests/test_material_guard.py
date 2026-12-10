@@ -40,7 +40,7 @@ def sum3d_journal(monkeypatch):
     """Журнал Sum3D у тестах — лише те, що тест поклав сам (справжні журнали
     на ПК розробника сторожа не стосуються)."""
     jobs: list = []
-    monkeypatch.setattr(mg, "_sum3d_jobs", lambda: list(jobs))
+    monkeypatch.setattr(mg, "_sum3d_jobs", lambda block=False: list(jobs))
     return jobs
 
 
@@ -192,7 +192,7 @@ def test_agree_whole_disc_for_a_misnamed_disc(db_session, tracks):
                    disc_key="16-monolith-a4-x05", whole_disc=True)
     assert mg.all_alerts(db_session, NOW, use_cache=False) == []
     ack = db_session.query(MaterialGuardAck).one()
-    assert ack.order_id is None and ack.disc_key == "16-monolith-a4-x05"
+    assert ack.order_id is None and ack.disc_key == "Цирконій|16-monolith-a4-x05"
     # Нова робота на тому самому диску пізніше — теж без картки.
     _order(db_session, "mono a3.5", "18-00-00", client="R")
     _track(tracks, "3_16-Monolith-A4-x05_2026-11-17_18-00-00.iso")
@@ -361,7 +361,7 @@ def test_agree_button_request_records_and_answers_with_the_slot(app_db):  # noqa
                                                "disc_key": "x", "scope": "everything"})[0] == 422
     with factory() as db:
         ack = db.query(MaterialGuardAck).one()
-        assert ack.disc_key == "16-monolith-a4-x05" and ack.order_id is None and ack.operator_id is not None
+        assert ack.disc_key == "Цирконій|16-monolith-a4-x05" and ack.order_id is None and ack.operator_id is not None
 
 
 def test_slot_is_empty_for_an_operator_with_the_guard_off(app_db):  # noqa: F811
@@ -693,15 +693,18 @@ def test_agree_hides_the_card_at_once_without_a_recount(db_session, tracks, monk
 
 
 def test_new_card_is_written_to_the_log_once(db_session, tracks, caplog):
+    """Лог — що сторож реально показав: лише непогоджене й лише коли шар
+    комусь увімкнено, один раз на картку."""
     import logging
 
+    db_session.add(User(username="op", password_hash="x", material_guard=True))
     order = _order(db_session, "emo a3", "02-24-01")
     _track(tracks, "2_16-Z-Nature-A3-x12_2026-11-17_02-24-01.iso")
-    mg._announced.clear()
+    shown: set[str] = set()
     with caplog.at_level(logging.INFO, logger=mg.logger.name):
-        mg.all_alerts(db_session, NOW)
+        mg.watch_pass(db_session, shown, NOW)
         mg.invalidate()
-        mg.all_alerts(db_session, NOW)
+        mg.watch_pass(db_session, shown, NOW)
     lines = [r.getMessage() for r in caplog.records if "картка" in r.getMessage()]
     assert len(lines) == 1 and f"робота {order.id}" in lines[0] and "Маріанна" not in lines[0]
 
@@ -764,3 +767,111 @@ def test_journal_and_machine_name_of_one_disc_give_one_card(db_session, tracks, 
     mg.acknowledge(db_session, user, layer=mg.LAYER_DISC, order_id=alerts[0].order_id,
                    disc_key=journal_blank, whole_disc=True)
     assert mg.all_alerts(db_session, at, use_cache=False) == []
+
+
+def test_watch_pass_gives_a_new_card_once_and_only_when_someone_watches(db_session, tracks):
+    """Фоновий сторож: нова картка — у спливаюче вікно один раз; нікому не
+    ввімкнено — нічого (власник 10.12.26: повідомляти того, у кого ввімкнено)."""
+    user = User(username="op", password_hash="x", material_guard=False)
+    db_session.add(user)
+    order = _order(db_session, "emo a3", "02-24-01")
+    _track(tracks, "2_16-Z-Nature-A3-x12_2026-11-17_02-24-01.iso")
+    shown: set[str] = set()
+    fresh, visible = mg.watch_pass(db_session, shown, NOW)
+    assert fresh == [] and visible == []
+    user.material_guard = True
+    db_session.commit()
+    fresh, visible = mg.watch_pass(db_session, shown, NOW)
+    assert [a.order_id for a in fresh] == [order.id] and len(visible) == 1
+    title, body = mg.popup_text(fresh, len(visible))
+    assert title == "Не той диск: Маріанна Голій"
+    assert body == "Z-Nature A3 замість Emotions A3"
+    fresh, visible = mg.watch_pass(db_session, shown, NOW)
+    assert fresh == [] and len(visible) == 1
+
+
+def test_watch_pass_drops_an_agreed_card(db_session, tracks):
+    user = User(username="op", password_hash="x", material_guard=True)
+    db_session.add(user)
+    order = _order(db_session, "emo a3", "02-24-01")
+    _track(tracks, "2_16-Z-Nature-A3-x12_2026-11-17_02-24-01.iso")
+    shown: set[str] = set()
+    assert len(mg.watch_pass(db_session, shown, NOW)[1]) == 1
+    mg.acknowledge(db_session, user, layer=mg.LAYER_DISC, order_id=order.id,
+                   disc_key="16-z-nature-a3-x12", whole_disc=False)
+    assert mg.watch_pass(db_session, shown, NOW) == ([], [])
+
+
+def test_whole_disc_ack_does_not_silence_a_disc_of_another_material(db_session, sum3d_journal):
+    """Рев'ю 11.12.26: ПММА `pmma25_25-a1-x9` і цирконій `zr25_25-a1-x9` мають
+    один хвіст `25-a1-x9`. «Погодити весь диск» на ПММА не глушить цирконій."""
+    user = User(username="op", password_hash="x")
+    db_session.add(user)
+    pm = _order(db_session, "pmma a2", "05-24-01")
+    zr = _order(db_session, "pmma a1", "06-30-00", client="Інший")
+    sum3d_journal.extend([
+        _job(datetime(2026, 11, 17, 5, 24, 1), "pmma25_25-a1-x9"),
+        _job(datetime(2026, 11, 17, 6, 30, 0), "zr25_25-a1-x9"),
+    ])
+    found = {a.order_id: a for a in mg.all_alerts(db_session, NOW, use_cache=False)}
+    assert set(found) == {pm.id, zr.id}
+    assert found[pm.id].disc_family != found[zr.id].disc_family
+    mg.acknowledge(db_session, user, layer=mg.LAYER_DISC, order_id=pm.id,
+                   disc_key=found[pm.id].disc_ack, whole_disc=True)
+    left = mg.all_alerts(db_session, NOW, use_cache=False)
+    assert [a.order_id for a in left] == [zr.id]
+    # Старе погодження без матеріалу (`25-a1-x9`) цирконій теж не глушить.
+    db_session.query(MaterialGuardAck).delete()
+    db_session.add(MaterialGuardAck(order_id=None, disc_key="25-a1-x9", layer=mg.LAYER_DISC))
+    db_session.commit()
+    assert {a.order_id for a in mg.all_alerts(db_session, NOW, use_cache=False)} == {pm.id, zr.id}
+
+
+def test_a_failing_letter_layer_keeps_disc_cards_and_its_own_previous(db_session, tracks, monkeypatch):
+    """Рев'ю 11.12.26: збій одного шару не валить перерахунок."""
+    _order(db_session, "emo a3", "02-24-01")
+    _track(tracks, "2_16-Z-Nature-A3-x12_2026-11-17_02-24-01.iso")
+    before = mg.all_alerts(db_session, NOW)
+    assert len(before) == 1
+
+    def boom(*a, **k):
+        raise RuntimeError("дивний лист")
+
+    monkeypatch.setattr(mg, "letter_alerts", boom)
+    mg._store(mg.compute(db_session, NOW))
+    assert [a.layer for a in mg.all_alerts(db_session, NOW)] == [mg.LAYER_DISC]
+
+
+def test_zombie_refresh_does_not_overwrite_a_newer_result():
+    mg._store([], None)
+    stamp = mg._cache[0]
+    mg._store([mg.Alert(layer="disc", order_id=1, client="", quantity="", ordered="", ordered_label="",
+                        actual="", actual_label="")], gen=mg._refresh_gen - 1)
+    assert mg._cache == (stamp, [])
+
+
+def test_guard_worker_sends_a_new_card_to_the_desktop_window(monkeypatch):
+    """Воркер `kuubmill-material-guard`: нова картка → вікно KuubMill поверх усіх
+    програм, навіть коли браузер у фокусі (тривога, не новина)."""
+    from threading import Event
+
+    from app import web
+    from app.services import desktop_popup as dp
+
+    alert = mg.Alert(layer="disc", order_id=7, client="К", quantity="1", ordered="emo a3",
+                     ordered_label="Emotions A3", actual="x", actual_label="Z-Nature A3")
+    calls: list = []
+    stop = Event()
+
+    class FakeUI:
+        def show(self, *args):
+            calls.append(args)
+            stop.set()
+
+    monkeypatch.setattr(web, "MATERIAL_GUARD_INITIAL_DELAY_SECONDS", 0)
+    monkeypatch.setattr(mg, "watch_pass", lambda db, shown: ([alert], [alert]))
+    monkeypatch.setattr(dp, "supported", lambda: True)
+    monkeypatch.setattr(dp, "load_settings", lambda db: dp.PopupSettings(enabled=True))
+    monkeypatch.setattr(dp, "get_popup_ui", lambda: FakeUI())
+    web._material_guard_worker(stop)
+    assert calls == [("guard", 1, "Не той диск: К", "Z-Nature A3 замість Emotions A3", "/")]
