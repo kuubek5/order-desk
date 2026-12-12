@@ -48,6 +48,34 @@
     });
   }
 
+  // ── група пульта: смуга вкладок над розділом і розгорнута група в рейці ─
+  // Група розділу — та смуга, де є вкладка з його ключем (ключ вкладки
+  // всередині розділу вже переведено на господаря). Пульт не належить
+  // жодній групі: смуги ховаються, рейка згортається до семи рядків.
+  var strips = Array.prototype.slice.call(document.querySelectorAll("[data-tabs-of]"));
+  var railGroups = Array.prototype.slice.call(document.querySelectorAll(".rail-grp[data-grp]"));
+
+  function showGroup(key) {
+    var group = "";
+    strips.forEach(function (strip) {
+      var hit = strip.querySelector('[data-tab-key="' + key + '"]');
+      if (hit && !group) group = strip.dataset.tabsOf;
+    });
+    strips.forEach(function (strip) {
+      var on = strip.dataset.tabsOf === group;
+      strip.hidden = !on;
+      Array.prototype.forEach.call(strip.querySelectorAll("[data-tab-key]"), function (a) {
+        var cur = on && a.dataset.tabKey === key;
+        a.classList.toggle("is-on", cur);
+        if (cur) a.setAttribute("aria-current", "page");
+        else a.removeAttribute("aria-current");
+      });
+    });
+    railGroups.forEach(function (g) {
+      g.classList.toggle("is-open", g.dataset.grp === group);
+    });
+  }
+
   // ── show one section ─────────────────────────────────────
   function show(key, focusSel) {
     var keys = sectionKeys();
@@ -56,7 +84,7 @@
       tab = key;
       key = tabHost[key];
     }
-    if (keys.indexOf(key) === -1) key = keys.indexOf("state") !== -1 ? "state" : keys[0];
+    if (keys.indexOf(key) === -1) key = keys.indexOf("hub") !== -1 ? "hub" : keys[0];
     sections.forEach(function (s) {
       var on = s.dataset.sec === key;
       s.classList.toggle("is-shown", on);
@@ -69,6 +97,7 @@
       else a.removeAttribute("aria-current");
     });
     if (window.railSubsReveal) window.railSubsReveal(tab || key);
+    showGroup(key);
     if (history.replaceState) history.replaceState(null, "", "#" + (tab || key));
     if (focusSel) {
       window.setTimeout(function () {
@@ -92,6 +121,19 @@
       e.preventDefault();
       show(key);
     });
+  });
+
+  // ── пульт, смуга групи й рядок групи в рейці ─────────────
+  // Плитки й вкладки групи несуть `data-sec-go`; рядок групи в рейці —
+  // `data-first-sec` (перший розділ групи). Окремі сторінки цих атрибутів
+  // не мають і відкриваються звичайним переходом.
+  document.addEventListener("click", function (e) {
+    var go = e.target.closest ? e.target.closest("[data-sec-go], [data-first-sec]") : null;
+    if (!go || e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) return;
+    var key = go.dataset.secGo || go.dataset.firstSec;
+    if (sectionKeys().indexOf(key) === -1 && !tabHost[key]) return;
+    e.preventDefault();
+    show(key);
   });
 
   // ── клік по вкладці всередині розділу ────────────────────
@@ -454,7 +496,7 @@
     return sectionKeys().indexOf(k) !== -1 || Object.prototype.hasOwnProperty.call(tabHost, k);
   }
   var start = (location.hash || "").replace("#", "");
-  show(knownKey(start) ? start : "state");
+  show(knownKey(start) ? start : "hub");
   animateCounters();
   window.addEventListener("hashchange", function () {
     var k = (location.hash || "").replace("#", "");

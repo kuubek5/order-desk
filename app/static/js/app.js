@@ -809,6 +809,19 @@ setInterval(() => {
     if (head) setOpen(head.dataset.subparent, true);
   });
 
+  // Група налаштувань лише з окремих сторінок («Діагностика») — рядок у
+  // рейці розгортає її посилання, а не веде на першу сторінку (пульт, 12.12.26).
+  document.addEventListener("click", (event) => {
+    const head = event.target.closest("[data-grp-toggle]");
+    if (!head || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const group = head.closest(".rail-grp");
+    if (!group) return;
+    event.preventDefault();
+    const open = !group.classList.contains("is-open");
+    group.classList.toggle("is-open", open);
+    head.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+
   // Свій розділ відкрили не мишею (палітра Ctrl+K, #hash) — рейку теж треба
   // розгорнути, щоб активна вкладка була видима.
   window.railSubsReveal = function (key) {

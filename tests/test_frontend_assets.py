@@ -264,6 +264,7 @@ def test_localstorage_goes_through_the_versioned_helper():
 # Розділи екрана «Налаштування», у порядку показу. Кожен — окремий партіал
 # (Крок 5). Порядок тут і є порядком на екрані, тож він частина поведінки.
 SETTINGS_SECTIONS = [
+    "_settings_hub.html",  # пульт груп (12.12.26) — перший і типовий
     "_settings_state.html",
     "_settings_google.html",
     "_settings_operators.html",

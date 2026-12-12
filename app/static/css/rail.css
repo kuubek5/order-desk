@@ -372,6 +372,29 @@
     margin: 0;
   }
 
+  /* Пульт (12.12.26): рейка налаштувань — «Пульт» і шість груп. Розділи
+     групи видно лише під відкритою (активною) групою. */
+  .rail-grp .rail-grp-items { display: none; }
+  .rail-grp.is-open .rail-grp-items {
+    display: block;
+    margin: 0 0 4px 12px;
+    padding-left: 4px;
+    border-left: 1px solid var(--line);
+    animation: railSubsIn .16s cubic-bezier(.16, 1, .3, 1) both;
+  }
+  .rail-grp.is-open > .rail-grp-head { color: var(--ink); font-weight: 600; }
+  .rail-grp-dot {
+    width: 8px; height: 8px; margin-left: auto; flex: none; border-radius: 50%;
+  }
+  .rail-grp-dot.is-ok { background: var(--ok); }
+  .rail-grp-dot.is-warn { background: var(--warn); }
+  .rail-grp-dot.is-alarm { background: var(--alarm); box-shadow: 0 0 0 3px rgba(var(--alarm-rgb), .18); }
+  .rail-mine { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  body.rail-collapsed .rail-grp.is-open .rail-grp-items { margin-left: 0; padding-left: 0; border-left: 0; }
+  @media (prefers-reduced-motion: reduce) {
+    .rail-grp.is-open .rail-grp-items { animation: none; }
+  }
+
   /* Пункт-вкладка: живе всередині сусіднього розділу, тому стоїть під ним
      із відступом і тихішим підписом — видно, що це не окремий екран.
      Група згорнута, поки не відкриють розділ або не тиснуть каретку

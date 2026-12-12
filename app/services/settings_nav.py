@@ -25,7 +25,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional
 
 ADMIN_ROLE = "адмін"
@@ -79,10 +79,22 @@ class NavGroup:
     heading: bool = True
     """Чи малювати заголовок групи в рейці."""
 
+    hint: str = ""
+    """Підпис плитки на пульті: на яке питання відповідає група."""
+
+    icon: str = ""
+    """Ключ макроса `_nav_icons.html` для рядка групи в рейці."""
+
+    hub: bool = True
+    """Чи має група свою плитку на пульті й рядок у рейці. «Моє» — ні:
+    акаунт людини живе біля її імені внизу рейки, а не серед налаштувань цеху."""
+
 
 # ── Реєстр ──────────────────────────────────────────────────────────────
-# Порядок тут = порядок у рейці. Групування V2 «Моє / Адміністрування»
-# (рішення власника 06.09.26): спершу поділ за КИМ, потім за ЧИМ.
+# Порядок тут = порядок плиток на пульті й рядків у рейці.
+# Пульт (варіант A, власник 12.12.26: «надзвичайно великий список, згрупувати
+# за логікою»): шість груп, рейка показує лише їх, розділи активної групи —
+# під нею і вкладками над розділом. «Моє» — біля імені внизу рейки.
 
 NAV: tuple = (
     # Перекладено 12.11.26 (власник: «навести лад у меню, кожна функція у своєму
@@ -93,6 +105,7 @@ NAV: tuple = (
         key="mine",
         title="Моє",
         heading=False,
+        hub=False,
         items=(
             NavItem(
                 key="account",
@@ -110,18 +123,13 @@ NAV: tuple = (
                 parent="account",
                 keywords=("спливні", "звук", "попап"),
             ),
-            NavItem(
-                key="journal",
-                title="Журнал дій",
-                href="/journal",
-                kind="page",
-                keywords=("історія", "хто зробив", "скасувати"),
-            ),
         ),
     ),
     NavGroup(
         key="sources",
-        title="Джерела робіт",
+        title="Роботи надходять",
+        hint="Звідки беруться роботи: таблиця, пошта, матеріали, теки",
+        icon="sheets",
         items=(
             NavItem(
                 key="sheets",
@@ -196,7 +204,9 @@ NAV: tuple = (
     ),
     NavGroup(
         key="equipment",
-        title="Обладнання",
+        title="Цех",
+        hint="Верстати, пічки, Sum3D, табло, фрези й диски",
+        icon="machines",
         items=(
             NavItem(
                 key="machines",
@@ -229,12 +239,30 @@ NAV: tuple = (
             ),
             # «Заготовки» (тека CAM) звідси переїхали на окремий екран
             # «Нові диски» (/discs, 10.09.26): шлях до теки й «Перечитати»
-            # тепер у його нижній смузі, поруч із результатом.
+            # тепер у його нижній смузі, поруч із результатом. Сам екран і
+            # «Фрези» — окремі сторінки головного меню; тут вони, щоб усе про
+            # цех було в одній плитці (пульт, 12.12.26).
+            NavItem(
+                key="tools",
+                title="Фрези",
+                href="/tools",
+                kind="page",
+                keywords=("фреза", "заміна", "ресурс", "години", "фрезы"),
+            ),
+            NavItem(
+                key="discs",
+                title="Нові диски",
+                href="/discs",
+                kind="page",
+                keywords=("заготовки", "склад", "замовлення дисків", "кошик"),
+            ),
         ),
     ),
     NavGroup(
         key="workflow",
-        title="Робочий процес",
+        title="Робочий день",
+        hint="Як іде день: видача, межа доби, вигляд черги й входу",
+        icon="workday",
         items=(
             NavItem(
                 key="handout",
@@ -267,22 +295,10 @@ NAV: tuple = (
         ),
     ),
     NavGroup(
-        key="contact",
-        title="Зв'язок",
-        items=(
-            NavItem(
-                key="feedback",
-                title="Telegram-бот",
-                href="/settings/feedback",
-                kind="page",
-                roles=ADMIN_ONLY,
-                keywords=("telegram", "бот", "скарги", "ідеї", "зворотний зв'язок"),
-            ),
-        ),
-    ),
-    NavGroup(
         key="people",
-        title="Люди й доступ",
+        title="Люди й сповіщення",
+        hint="Хто входить, що бачить, кому пише бот",
+        icon="operators",
         items=(
             NavItem(
                 key="operators",
@@ -308,11 +324,21 @@ NAV: tuple = (
                     "8000", "другий пк", "інший комп'ютер", "оператор по мережі", "брандмауер",
                 ),
             ),
+            NavItem(
+                key="feedback",
+                title="Telegram-бот",
+                href="/settings/feedback",
+                kind="page",
+                roles=ADMIN_ONLY,
+                keywords=("telegram", "бот", "скарги", "ідеї", "зворотний зв'язок"),
+            ),
         ),
     ),
     NavGroup(
-        key="service",
-        title="Обслуговування",
+        key="system",
+        title="Система",
+        hint="Стан, версія, копії бази, ліцензія",
+        icon="state",
         items=(
             NavItem(
                 key="state",
@@ -327,6 +353,36 @@ NAV: tuple = (
                 keywords=("версія", "оновлення", "changelog", "що нового", "про застосунок"),
             ),
             NavItem(
+                key="backup",
+                title="Резервна копія",
+                href="/settings#backup",
+                roles=ADMIN_ONLY,
+                keywords=("бекап", "експорт бази", "імпорт"),
+            ),
+            NavItem(
+                key="license",
+                title="Ліцензія",
+                href="/license",
+                kind="page",
+                roles=ADMIN_ONLY,
+                keywords=("ключ", "термін", "активація"),
+            ),
+        ),
+    ),
+    NavGroup(
+        key="diag",
+        title="Діагностика",
+        hint="Для розбору: журнали, швидкодія, навчання",
+        icon="perf",
+        items=(
+            NavItem(
+                key="journal",
+                title="Журнал дій",
+                href="/journal",
+                kind="page",
+                keywords=("історія", "хто зробив", "скасувати"),
+            ),
+            NavItem(
                 key="sync-journal",
                 title="Журнал синку",
                 href="/journal/sync",
@@ -337,21 +393,6 @@ NAV: tuple = (
                 keywords=("синхронізація", "помилки", "тіки"),
             ),
             NavItem(
-                key="learning",
-                title="Навчання",
-                href="/learning",
-                kind="page",
-                roles=ADMIN_ONLY,
-                keywords=("рішення", "правила", "журнал рішень", "чому так", "кандидати"),
-            ),
-            NavItem(
-                key="backup",
-                title="Резервна копія",
-                href="/settings#backup",
-                roles=ADMIN_ONLY,
-                keywords=("бекап", "експорт бази", "імпорт"),
-            ),
-            NavItem(
                 key="perf",
                 title="Швидкодія",
                 href="/diag/perf",
@@ -360,12 +401,12 @@ NAV: tuple = (
                 keywords=("профайлер", "затримки", "повільно", "діагностика"),
             ),
             NavItem(
-                key="license",
-                title="Ліцензія",
-                href="/license",
+                key="learning",
+                title="Навчання",
+                href="/learning",
                 kind="page",
                 roles=ADMIN_ONLY,
-                keywords=("ключ", "термін", "активація"),
+                keywords=("рішення", "правила", "журнал рішень", "чому так", "кандидати"),
             ),
         ),
     ),
@@ -432,7 +473,7 @@ def visible_nav(user, db=None) -> list:
                 continue
             items.append(item)
         if items:
-            result.append(NavGroup(group.key, group.title, tuple(items), group.heading))
+            result.append(replace(group, items=tuple(items)))
     return result
 
 

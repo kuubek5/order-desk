@@ -112,7 +112,8 @@ def test_every_tab_pane_is_registered():
 
 def test_every_settings_section_is_in_registry():
     """Секція в DOM без пункту в меню = кнопка, до якої не дійти."""
-    orphans = sorted(_section_keys_in_templates() - set(ITEMS))
+    # «hub» — пульт (12.12.26): він сам і є меню груп, пунктом меню не буває.
+    orphans = sorted(_section_keys_in_templates() - set(ITEMS) - {"hub"})
     assert not orphans, f"секції поза реєстром меню: {orphans}"
 
 
@@ -268,10 +269,11 @@ def test_palette_finds_words_that_are_not_in_labels():
 # відповідь на питання «а що бачить оператор», яку інакше довелось би збирати
 # з семи шаблонів.
 NAV_SNAPSHOT = {
-    # Перекладено 12.11.26 (власник: «навести лад у меню»).
+    # Пульт, 12.12.26 (власник: «надзвичайно великий список — згрупувати за
+    # логікою»): шість груп; «Журнал дій» — у «Діагностику», Telegram-бот — у
+    # «Люди й сповіщення», «Фрези» й «Нові диски» — посиланнями в «Цех».
     "account": ("mine", "усі", "адмін"),
     "notifications": ("mine", "усі", "усі"),
-    "journal": ("mine", "усі", "адмін"),
     "sheets": ("sources", "усі", "усі"),
     "sheet-backup": ("sources", "усі", "усі"),
     "imap": ("sources", "усі", "усі"),
@@ -287,21 +289,24 @@ NAV_SNAPSHOT = {
     # «Нові диски» (/discs) разом зі шляхом до теки CAM.
     "board": ("equipment", "адмін", "адмін"),
     "sum3d": ("equipment", "адмін", "адмін"),
+    "tools": ("equipment", "усі", "адмін"),
+    "discs": ("equipment", "усі", "адмін"),
     "handout": ("workflow", "адмін", "адмін"),
     "workday": ("workflow", "усі", "усі"),
     "queue-fx": ("workflow", "адмін", "адмін"),
     "login-scene": ("workflow", "адмін", "адмін"),
-    "feedback": ("contact", "адмін", "адмін"),
     "operators": ("people", "адмін", "адмін"),
     "sections": ("people", "адмін", "адмін"),
     "mcp": ("people", "адмін", "адмін"),
-    "state": ("service", "усі", "адмін"),
-    "update": ("service", "усі", "адмін"),
-    "sync-journal": ("service", "адмін", "адмін"),
-    "backup": ("service", "адмін", "адмін"),
-    "learning": ("service", "адмін", "адмін"),
-    "perf": ("service", "адмін", "адмін"),
-    "license": ("service", "адмін", "адмін"),
+    "feedback": ("people", "адмін", "адмін"),
+    "state": ("system", "усі", "адмін"),
+    "update": ("system", "усі", "адмін"),
+    "backup": ("system", "адмін", "адмін"),
+    "license": ("system", "адмін", "адмін"),
+    "journal": ("diag", "усі", "адмін"),
+    "sync-journal": ("diag", "адмін", "адмін"),
+    "perf": ("diag", "адмін", "адмін"),
+    "learning": ("diag", "адмін", "адмін"),
 }
 
 

@@ -42,7 +42,7 @@
     <header class="scon-top">
         <div class="scon-title">
             <h1>Налаштування</h1>
-            <p>Джерела робіт, обробка пошти, доступи та система.</p>
+            <p>Шість груп. Колір крапки — стан: зелений працює, жовтий потребує уваги, червоний — проблема.</p>
         </div>
         <button type="button" class="scon-search" data-scon-palette aria-haspopup="dialog">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" class="duo"/><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -50,6 +50,22 @@
             <span class="k"><kbd>Ctrl</kbd><kbd>K</kbd></span>
         </button>
     </header>
+
+    {# Вкладки групи: розділи тієї групи пульта, у якій зараз людина. Окремі
+       сторінки групи («Матеріали», «Фрези») — звичайні посилання. Яку смугу
+       показати, вирішує settings_console.js (група = смуга з активним ключем);
+       на пульті смуг не видно. #}
+    {% for group in settings_nav(user) if group.hub %}
+    <nav class="sgrp-tabs" data-tabs-of="{{ group.key }}" aria-label="Розділи групи «{{ group.title }}»" hidden>
+        <a href="/settings#hub" class="sgrp-up" data-sec-go="hub" title="До пульта">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 7-5 5 5 5"/></svg>
+            <span>{{ group.title }}</span>
+        </a>
+        {% for item in group.items if not item.parent %}
+        <a href="{{ item.href }}" class="sgrp-tab"{% if item.kind == 'section' %} data-sec-go="{{ item.key }}"{% endif %} data-tab-key="{{ item.key }}">{{ item.title }}</a>
+        {% endfor %}
+    </nav>
+    {% endfor %}
 
     <div class="wizard-flow scon-panel">
         {# Хто що бачить — з реєстру `app/services/settings_nav.py`, той самий
@@ -64,6 +80,7 @@
            · «Скачування вкладень» → вкладка всередині «Пошта (IMAP)».
            Їхні партіали включаються з розділів-господарів, роути й ключі
            реєстру меню лишились ті самі. #}
+        {% include "_settings_hub.html" %}
         {% if can_see(user, 'state') %}{% include "_settings_state.html" %}{% endif %}
         {% if can_see(user, 'sheets') %}{% include "_settings_google.html" %}{% endif %}
         {% if can_see(user, 'operators') %}{% include "_settings_operators.html" %}{% endif %}

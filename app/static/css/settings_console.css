@@ -819,3 +819,120 @@ main.setv2.scon {
    і різне оформлення читалось би як різна важливість. */
 .scon-report{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
 .scon-report a.settings-submit{text-decoration:none;display:inline-flex;align-items:center}
+
+/* ── Пульт налаштувань (варіант A, 12.12.26) ─────────────────────────────
+   Шість плиток-груп; колір — лише з плит стану розділів (_settings_hub.html). */
+.scon .hub-sec.is-shown { display: block; }
+.hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--space-4);
+}
+.hub-tile {
+  display: flex;
+  flex-direction: column;
+  min-height: 210px;
+  padding: 16px 18px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  transition: border-color .15s ease, transform .15s ease;
+}
+.hub-tile:hover { border-color: var(--line-2); }
+.hub-tile.is-alarm { border-color: rgba(var(--alarm-rgb), .55); }
+.hub-tile.is-warn { border-color: rgba(var(--warn-rgb), .45); }
+.hub-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: var(--fs-5);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+a.hub-head:hover .hub-title { text-decoration: underline; text-underline-offset: 3px; }
+.hub-arrow {
+  width: 16px; height: 16px; margin-left: auto;
+  fill: none; stroke: var(--ink-3); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.hub-hint { margin: 4px 0 12px; color: var(--ink-3); font-size: var(--fs-1); }
+.hub-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.hub-items a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 8px;
+  margin: 0 -8px;
+  border-radius: 7px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: var(--fs-2);
+}
+.hub-items a:hover { background: rgba(255, 255, 255, .04); }
+.hub-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-label {
+  margin-left: auto;
+  font-style: normal;
+  font-size: var(--fs-0);
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 55%;
+}
+.hub-dot {
+  width: 8px; height: 8px; flex: none; border-radius: 50%;
+  background: transparent; border: 1.5px solid var(--line-2);
+}
+.hub-head .hub-dot { width: 10px; height: 10px; }
+.hub-dot.is-ok { background: var(--ok); border-color: var(--ok); }
+.hub-dot.is-warn { background: var(--warn); border-color: var(--warn); }
+.hub-dot.is-alarm { background: var(--alarm); border-color: var(--alarm); box-shadow: 0 0 0 3px rgba(var(--alarm-rgb), .18); }
+.hub-dot.is-page { border-style: dashed; }
+.hub-msg { margin: auto 0 0; padding-top: 10px; font-size: var(--fs-1); }
+.hub-msg.is-alarm { color: var(--alarm-ink); }
+.hub-msg.is-warn { color: var(--warn-ink); }
+.hub-msg.is-ok { color: var(--ink-3); }
+
+/* Вкладки групи над розділом: назва групи (назад до пульта) + розділи. */
+.sgrp-tabs[hidden] { display: none; }
+.sgrp-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 var(--space-4);
+}
+.sgrp-up {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 6px;
+  padding: 5px 8px 5px 4px;
+  color: var(--ink-3);
+  font-weight: 700;
+  font-size: var(--fs-2);
+  text-decoration: none;
+  border-radius: 8px;
+}
+.sgrp-up:hover { color: var(--ink); background: rgba(255, 255, 255, .04); }
+.sgrp-up svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sgrp-tab {
+  padding: 5px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-chip);
+  color: var(--ink-2);
+  font-size: var(--fs-1);
+  text-decoration: none;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.sgrp-tab:hover { color: var(--ink); border-color: var(--ink-3); }
+.sgrp-tab.is-on {
+  color: var(--ink);
+  border-color: var(--accent);
+  background: rgba(var(--accent-base-rgb), .14);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hub-tile, .sgrp-tab { transition: none; }
+}

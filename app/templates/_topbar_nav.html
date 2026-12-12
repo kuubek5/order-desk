@@ -57,15 +57,41 @@
         </div>
 
         {# Меню — один цикл по реєстру `app/services/settings_nav.py`.
-           До цього тут лежало 150 рядків розмітки з сімома окремими
-           `{% if user.role == 'адмін' %}`, і ті самі ролі дублювалися ще в
-           settings.html, у роутах і в палітрі Ctrl+K. Тепер джерело одне:
-           групи, порядок, ролі й іконки описані в Python, а рейка їх лише
-           малює. Порожня група в реєстр не потрапляє (`visible_nav`), тож
-           заголовків без пунктів у оператора немає. #}
-        {% for group in settings_nav(user) %}
-        {% if group.heading %}<div class="rail-settings-group rail-label">{{ group.title }}</div>{% endif %}
-        <nav class="rail-nav-group" aria-label="{{ group.title }}">
+           Пульт (варіант A, власник 12.12.26): рейка показує «Пульт» і ШІСТЬ
+           груп, а не 28 рядків. Розділи розгорнуто лише під активною групою:
+           на /settings її відкриває settings_console.js за #hash, на окремих
+           сторінках — шлях (нижче). «Моє» (`hub=False`) тут не малюється —
+           акаунт людини живе окремим рядком унизу. Колір крапки групи —
+           найгірший тон її плит (`slabs` порожні поза /settings — тоді без крапки). #}
+        {% set _tone_rank = {'alarm': 3, 'warn': 2, 'ok': 1} %}
+        {% set _sgroups = settings_nav(user) %}
+        {% set _open = namespace(key='') %}
+        {% for group in _sgroups if group.hub %}{% for item in group.items %}{% if item.kind != 'section' and spath == item.href.split('#')[0] %}{% set _open.key = group.key %}{% endif %}{% endfor %}{% endfor %}
+        <nav class="rail-nav-group" aria-label="Пульт налаштувань">
+            <a href="/settings#hub" class="rail-nav-item rail-sset rail-hub" data-sec="hub">
+                <svg class="rail-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5" class="duo"/><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>
+                <span class="rail-label">Пульт</span>
+            </a>
+        </nav>
+        {% for group in _sgroups if group.hub %}
+        {% set _tone = namespace(rank=0, name='') %}
+        {% for item in group.items %}{% set _sl = slabs.get(item.key) if slabs else none %}{% if _sl and _tone_rank.get(_sl.tone, 0) > _tone.rank %}{% set _tone.rank = _tone_rank[_sl.tone] %}{% set _tone.name = _sl.tone %}{% endif %}{% endfor %}
+        {% set _first = group.items | rejectattr('parent') | first %}
+        <div class="rail-grp{% if _open.key == group.key %} is-open{% endif %}" data-grp="{{ group.key }}">
+            {# Група з розділом на /settings відкриває його; група лише з окремих
+               сторінок («Діагностика») нікуди не веде сама — розгортає свої
+               посилання (app.js, `data-grp-toggle`), щоб не викидати людину з
+               налаштувань на перший-ліпший журнал. #}
+            {% if _first.kind == 'section' %}
+            <a href="{{ _first.href }}" class="rail-nav-item rail-grp-head" data-grp-go="{{ group.key }}" data-first-sec="{{ _first.key }}">
+            {% else %}
+            <a href="/settings#hub" class="rail-nav-item rail-grp-head" data-grp-go="{{ group.key }}" data-grp-toggle aria-expanded="{{ 'true' if _open.key == group.key else 'false' }}">
+            {% endif %}
+                {{ nav_icon(group.icon or _first.icon_key) }}
+                <span class="rail-label">{{ group.title }}</span>
+                {% if _tone.name %}<span class="rail-grp-dot is-{{ _tone.name }}" title="{{ {'alarm': 'Є проблема', 'warn': 'Потребує уваги', 'ok': 'Працює'}[_tone.name] }}"></span>{% endif %}
+            </a>
+        <nav class="rail-nav-group rail-grp-items" aria-label="{{ group.title }}">
             {# Підпункти (вкладки розділу) малюються ПІД своїм господарем і
                згорнуті: рейка не має пояснювати внутрішній устрій розділу
                тому, хто його зараз не відкриває. Розкриває їх сам господар —
@@ -117,7 +143,18 @@
             {% endif %}
             {% endfor %}
         </nav>
+        </div>
         {% endfor %}
+
+        {# Акаунт — налаштування ЛЮДИНИ, не цеху: окремо від груп, унизу. #}
+        {% if can_see(user, 'account') %}
+        <nav class="rail-nav-group rail-mine" aria-label="Моє">
+            <a href="/account" class="rail-nav-item{% if spath == '/account' %} is-active{% endif %}"{% if spath == '/account' %} aria-current="page"{% endif %}>
+                {{ nav_icon('account') }}
+                <span class="rail-label">Мій акаунт</span>
+            </a>
+        </nav>
+        {% endif %}
     </div>
     {% else %}
     <nav class="rail-nav-group" aria-label="Основна навігація">

@@ -63,6 +63,10 @@
 {%- elif key == 'perf' -%}
     {# Секундомір: розділ «Швидкодія» міряє затримки, а не показує графік #}
     <circle cx="12" cy="13" r="7.5" class="duo"/><circle cx="12" cy="13" r="7.5"/><path d="M12 13V9M10 2.5h4"/>
+{%- elif key == 'discs' -%}
+    <ellipse cx="12" cy="7" rx="8" ry="3" class="duo"/><ellipse cx="12" cy="7" rx="8" ry="3"/><path d="M4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>
+{%- elif key == 'tools' -%}
+    <path d="M10 3h4v5l-2 2-2-2z" class="duo"/><path d="M10 3h4v5l-2 2-2-2z"/><path d="M12 10v11M10 13l4-1.5M10 16.5l4-1.5M10 20l2-.8"/>
 {%- elif key == 'license' -%}
     <path d="M4 5h16v11H4z" class="duo"/><path d="M4 5h16v11H4zM8 20h8"/><path d="M8 9h5M8 12h3"/>
 {%- elif key == 'mcp' -%}

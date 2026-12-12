@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Налаштування — варіанти групування</title>
+<style>
+  :root{
+    --bg:#0b0d12; --rail:#171310; --panel:#12151c; --panel2:#181c25; --line:#262b37; --line2:#3a3f4d;
+    --text:#ece7e1; --muted:#9a948c; --dim:#6d6862; --accent:#f0b46a; --accent-soft:rgba(240,180,106,.14);
+    --ok:#5eead4; --warn:#f0a35e; --bad:#ff6b6b; --none:#59606e;
+    --mono: "JetBrains Mono", Consolas, monospace;
+    --sans: "Golos Text", "Segoe UI", system-ui, sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#06070a;color:var(--text);font:14px/1.45 var(--sans);padding:28px}
+  h1{font-size:26px;margin:0 0 6px}
+  .lead{color:var(--muted);margin:0 0 26px;max-width:980px}
+  .variant{margin:0 0 46px}
+  .vhead{display:flex;align-items:baseline;gap:14px;margin:0 0 10px}
+  .vtag{font:700 13px var(--mono);color:#111;background:var(--accent);border-radius:6px;padding:2px 9px}
+  .vhead h2{margin:0;font-size:20px}
+  .vhead .rec{font-size:12px;color:var(--ok);border:1px solid rgba(94,234,212,.4);border-radius:99px;padding:1px 9px}
+  .vnote{color:var(--muted);margin:0 0 12px;max-width:1180px}
+  .vnote b{color:var(--text)}
+  .frame{width:1240px;height:720px;border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;background:var(--bg);
+    background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);
+    background-size:48px 48px;background-position:-1px -1px}
+  .frame>*{position:relative}
+  .rail{width:232px;flex:none;background:var(--rail);border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:2px;overflow:hidden}
+  .brand{font-weight:800;font-size:15px;margin:0 0 14px 6px}.brand small{display:block;font:600 9px var(--sans);letter-spacing:.12em;color:var(--muted)}
+  .back{color:var(--muted);font-size:13px;margin:0 0 6px 6px}
+  .rtitle{font-weight:800;font-size:15px;margin:0 0 10px 6px}
+  .ri{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:8px;color:#d6d0c8;font-size:13.5px}
+  .ri .ico{width:15px;height:15px;border:1.5px solid #8a847b;border-radius:4px;flex:none}
+  .ri.on{background:var(--accent-soft);color:var(--text)}.ri.on .ico{border-color:var(--accent)}
+  .ri .sp{flex:1}
+  .ri .cnt{font:600 11px var(--mono);color:var(--dim)}
+  .dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--none)}
+  .dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad);box-shadow:0 0 0 3px rgba(255,107,107,.18)}
+  .gl{font:700 10.5px var(--sans);letter-spacing:.1em;color:var(--muted);text-transform:uppercase;margin:12px 8px 3px}
+  .sub{padding-left:32px;font-size:13px;color:#b8b2aa}
+  .me{margin-top:auto;border-top:1px solid var(--line);padding:10px 6px 0;display:flex;align-items:center;gap:9px;font-size:13px}
+  .ava{width:26px;height:26px;border-radius:50%;background:#3b3027;display:grid;place-items:center;font-weight:700;font-size:12px;color:var(--accent)}
+  .me .gear{margin-left:auto;color:var(--muted);font-size:12px;border:1px solid var(--line2);border-radius:6px;padding:2px 7px}
+  .main{flex:1;padding:22px 30px;overflow:hidden}
+  .top{display:flex;align-items:center;gap:16px;margin:0 0 18px}
+  .top h3{margin:0;font-size:22px}
+  .search{margin-left:auto;border:1px solid var(--line2);border-radius:9px;padding:7px 12px;color:var(--muted);font-size:12.5px;background:rgba(18,21,28,.8)}
+  .search kbd{font:11px var(--mono);border:1px solid var(--line2);border-radius:4px;padding:0 4px;margin-left:6px}
+  /* A — hub tiles */
+  .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .tile{background:rgba(18,21,28,.92);border:1px solid var(--line);border-radius:14px;padding:16px 16px 14px;min-height:190px;display:flex;flex-direction:column}
+  .tile.hot{border-color:rgba(255,107,107,.55)}
+  .tile h4{margin:0 0 3px;font-size:17px;display:flex;align-items:center;gap:8px}
+  .tile p{margin:0 0 10px;color:var(--muted);font-size:12.5px}
+  .tile ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+  .tile li{display:flex;align-items:center;gap:8px;font-size:13px;color:#d6d0c8}
+  .tile li em{font-style:normal;color:var(--dim);font-size:11.5px;margin-left:auto}
+  .tile .msg{margin-top:auto;padding-top:9px;font-size:12px;color:var(--bad)}
+  .tile .msg.ok{color:var(--ok)}
+  /* C — top tabs */
+  .tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin:0 0 18px}
+  .tab{padding:9px 16px;border-radius:9px 9px 0 0;color:var(--muted);font-weight:600;display:flex;align-items:center;gap:8px}
+  .tab.on{color:var(--text);background:rgba(18,21,28,.95);border:1px solid var(--line);border-bottom-color:rgba(18,21,28,.95);margin-bottom:-1px}
+  .cards{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .card{background:rgba(18,21,28,.92);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card h5{margin:0 0 8px;font-size:15px;display:flex;align-items:center;gap:8px}
+  .card h5 .more{margin-left:auto;font-size:11.5px;color:var(--accent);font-weight:600}
+  .row{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:5px 0;border-top:1px dashed var(--line)}
+  .row span:first-child{color:var(--muted)}
+  .row code{font:12px var(--mono);color:#d6d0c8}
+  .sw{width:30px;height:17px;border-radius:9px;background:var(--accent);position:relative;flex:none}
+  .sw::after{content:"";position:absolute;right:2px;top:2px;width:13px;height:13px;border-radius:50%;background:#1b1611}
+  .sw.off{background:#3a3f4d}.sw.off::after{left:2px;right:auto;background:#9a948c}
+  /* B — accordion */
+  .gh{display:flex;align-items:center;gap:8px;padding:8px 8px;border-radius:8px;font-weight:700;font-size:13.5px;color:#e6e0d8}
+  .gh .chev{color:var(--dim);font-size:11px;width:10px}
+  .gh .cnt{font:600 11px var(--mono);color:var(--dim);margin-left:auto}
+  .gh.open{background:rgba(255,255,255,.03)}
+  .panel{background:rgba(18,21,28,.92);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+  .crumb{color:var(--muted);font-size:12.5px;margin:0 0 4px}
+  .ptabs{display:flex;gap:4px;margin:12px 0 14px}
+  .pt{font-size:12.5px;padding:5px 11px;border-radius:99px;border:1px solid var(--line2);color:var(--muted)}
+  .pt.on{background:var(--accent-soft);border-color:var(--accent);color:var(--text)}
+  /* D — frequency */
+  .tier{border:1px solid var(--line);border-radius:12px;padding:6px 6px 8px;margin:0 0 8px;background:rgba(255,255,255,.015)}
+  .tier .gl{margin-top:6px}
+  .tier.fold{opacity:.85}
+  .legend{display:flex;gap:16px;font-size:12px;color:var(--muted);margin:0 0 12px}
+  .legend span{display:flex;align-items:center;gap:6px}
+  .map{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:4px}
+  .mcol{background:rgba(18,21,28,.92);border:1px solid var(--line);border-radius:10px;padding:10px}
+  .mcol b{display:block;font-size:12.5px;margin:0 0 6px}
+  .mcol div{font-size:11.5px;color:var(--muted);padding:2px 0}
+  .mcol div.moved{color:var(--accent)}
+  .note{font-size:12px;color:var(--dim)}
+</style>
+</head>
+<body>
+
+<h1>Налаштування адміна — 4 варіанти</h1>
+<p class="lead">Зараз у рейці <b>28 рядків</b> у 7 групах, і всі розгорнуті одночасно. «Мій акаунт» стоїть поруч із ліцензією, у групі «Зв'язок» лише один рядок, а «Обслуговування» змішує те, що потрібно щодня («Стан системи»), з тим, що відкривають раз на рік («Ліцензія», «Швидкодія»).
+Нижче — спільна нова логіка груп і чотири способи її показати.</p>
+
+<!-- ─────────── Нова логіка (спільна) ─────────── -->
+<section class="variant" data-v="map">
+  <div class="vhead"><span class="vtag">0</span><h2>Нова логіка: 6 груп замість 7, кожен розділ на своєму місці</h2></div>
+  <p class="vnote">Однакова для всіх варіантів. <span style="color:var(--accent)">Помаранчевим</span> позначено, що змінило групу. «Мій акаунт» і «Сповіщення» переїжджають до імені внизу рейки: це налаштування людини, а не цеху.</p>
+  <div class="map" style="width:1240px">
+    <div class="mcol"><b>1 · Роботи надходять</b><div>Google Таблиця</div><div>  ↳ Копії таблиці</div><div>Пошта</div><div>  ↳ Скачування вкладень</div><div>  ↳ Фільтри пошти</div><div>  ↳ Конвеєр</div><div>  ↳ Підказка диска</div><div>Матеріали</div><div>Теки</div></div>
+    <div class="mcol"><b>2 · Цех</b><div>Верстати</div><div>Пічки</div><div>Програма Sum3D</div><div>Табло цеху</div><div class="moved">Фрези ↗ (своя сторінка)</div><div class="moved">Нові диски ↗ (своя сторінка)</div></div>
+    <div class="mcol"><b>3 · Робочий день</b><div>Ранкова видача</div><div>Робоча доба</div><div>Вигляд черги</div><div>Екран входу</div></div>
+    <div class="mcol"><b>4 · Люди й сповіщення</b><div>Оператори</div><div>Блокування розділів</div><div>Доступ по мережі</div><div class="moved">Telegram-бот</div></div>
+    <div class="mcol"><b>5 · Система</b><div>Стан системи</div><div>Оновлення</div><div>Резервна копія</div><div>Ліцензія</div></div>
+    <div class="mcol"><b>6 · Діагностика</b><div class="moved">Журнал дій</div><div>Журнал синку</div><div>Швидкодія</div><div>Навчання</div><div class="note" style="margin-top:6px">рідко; за замовчуванням згорнута</div></div>
+  </div>
+</section>
+
+<!-- ─────────── A ─────────── -->
+<section class="variant" data-v="A">
+  <div class="vhead"><span class="vtag">A</span><h2>Пульт із 6 плиток</h2><span class="rec">рекомендую</span></div>
+  <p class="vnote">«Налаштування» відкриваються пультом: 6 великих плиток, у кожній видно розділи й <b>світлофор стану</b>. Проблема одразу підсвічена червоним, тож видно, куди йти. Клік по плитці відкриває групу, а її розділи стають вкладками. У рейці лишається <b>6 рядків</b> замість 28.</p>
+  <div class="frame">
+    <aside class="rail">
+      <div class="brand">KuubMill<small>ФРЕЗЕРНИЙ ЦЕНТР</small></div>
+      <div class="back">‹ Меню</div><div class="rtitle">Налаштування</div>
+      <div class="ri on"><span class="ico"></span>Пульт<span class="sp"></span></div>
+      <div class="ri"><span class="ico"></span>Роботи надходять<span class="sp"></span><span class="dot ok"></span></div>
+      <div class="ri"><span class="ico"></span>Цех<span class="sp"></span><span class="dot bad"></span></div>
+      <div class="ri"><span class="ico"></span>Робочий день<span class="sp"></span><span class="dot ok"></span></div>
+      <div class="ri"><span class="ico"></span>Люди й сповіщення<span class="sp"></span><span class="dot ok"></span></div>
+      <div class="ri"><span class="ico"></span>Система<span class="sp"></span><span class="dot warn"></span></div>
+      <div class="ri"><span class="ico"></span>Діагностика<span class="sp"></span></div>
+      <div class="me"><span class="ava">Р</span>Рома · адмін<span class="gear">мій акаунт</span></div>
+    </aside>
+    <main class="main">
+      <div class="top"><h3>Налаштування</h3><span class="search">Пошук налаштування<kbd>Ctrl K</kbd></span></div>
+      <div class="tiles">
+        <div class="tile"><h4><span class="dot ok"></span>Роботи надходять</h4><p>Звідки беруться роботи: таблиця, пошта, матеріали, теки</p>
+          <ul><li><span class="dot ok"></span>Google Таблиця<em>синк 12 с тому</em></li><li><span class="dot ok"></span>Пошта<em>4 нові</em></li><li><span class="dot none"></span>Матеріали<em>38 синонімів</em></li><li><span class="dot none"></span>Теки</li></ul>
+          <div class="msg ok">Усе працює</div></div>
+        <div class="tile hot"><h4><span class="dot bad"></span>Цех</h4><p>Верстати, пічки, Sum3D, табло</p>
+          <ul><li><span class="dot ok"></span>Верстати<em>9 з 10 на зв'язку</em></li><li><span class="dot bad"></span>Пічки<em>Бочка: аварія</em></li><li><span class="dot ok"></span>Програма Sum3D</li><li><span class="dot ok"></span>Табло цеху</li></ul>
+          <div class="msg">Бочка: «Ошибка» на табло з 03:24</div></div>
+        <div class="tile"><h4><span class="dot ok"></span>Робочий день</h4><p>Як іде день: видача, межа доби, вигляд черги</p>
+          <ul><li><span class="dot none"></span>Ранкова видача</li><li><span class="dot none"></span>Робоча доба<em>межа 07:30</em></li><li><span class="dot none"></span>Вигляд черги</li><li><span class="dot none"></span>Екран входу</li></ul></div>
+        <div class="tile"><h4><span class="dot ok"></span>Люди й сповіщення</h4><p>Хто входить, що бачить, кому пише бот</p>
+          <ul><li><span class="dot none"></span>Оператори<em>3 активні</em></li><li><span class="dot none"></span>Блокування розділів</li><li><span class="dot ok"></span>Доступ по мережі<em>2 ПК</em></li><li><span class="dot ok"></span>Telegram-бот<em>4 учасники</em></li></ul></div>
+        <div class="tile"><h4><span class="dot warn"></span>Система</h4><p>Версія, копії, ліцензія</p>
+          <ul><li><span class="dot ok"></span>Стан системи</li><li><span class="dot warn"></span>Оновлення<em>є 0.21.192</em></li><li><span class="dot ok"></span>Резервна копія<em>сьогодні 06:00</em></li><li><span class="dot ok"></span>Ліцензія</li></ul>
+          <div class="msg" style="color:var(--warn)">Нова версія чекає «Встановити»</div></div>
+        <div class="tile"><h4><span class="dot none"></span>Діагностика</h4><p>Для розбору: журнали, швидкодія, навчання</p>
+          <ul><li><span class="dot none"></span>Журнал дій</li><li><span class="dot none"></span>Журнал синку</li><li><span class="dot none"></span>Швидкодія</li><li><span class="dot none"></span>Навчання</li></ul></div>
+      </div>
+    </main>
+  </div>
+</section>
+
+<!-- ─────────── B ─────────── -->
+<section class="variant" data-v="B">
+  <div class="vhead"><span class="vtag">B</span><h2>Акордеон: та сама рейка, згорнута</h2></div>
+  <p class="vnote">Найменша зміна від нинішнього. Ті самі 6 груп, але <b>відкрита лише одна</b>, решта згорнута в заголовок із лічильником і крапкою стану. Розділ відкривається праворуч, як зараз, а дочірні розділи («Фільтри», «Конвеєр») стають вкладками-пілюлями. Найдешевше в роботі, але пульта стану немає.</p>
+  <div class="frame">
+    <aside class="rail">
+      <div class="brand">KuubMill<small>ФРЕЗЕРНИЙ ЦЕНТР</small></div>
+      <div class="back">‹ Меню</div><div class="rtitle">Налаштування</div>
+      <div class="gh open"><span class="chev">▾</span>Роботи надходять<span class="cnt">4</span><span class="dot ok"></span></div>
+      <div class="ri"><span class="ico"></span>Google Таблиця</div>
+      <div class="ri on"><span class="ico"></span>Пошта<span class="sp"></span><span class="cnt">5</span></div>
+      <div class="ri"><span class="ico"></span>Матеріали</div>
+      <div class="ri"><span class="ico"></span>Теки</div>
+      <div class="gh"><span class="chev">▸</span>Цех<span class="cnt">4</span><span class="dot bad"></span></div>
+      <div class="gh"><span class="chev">▸</span>Робочий день<span class="cnt">4</span><span class="dot ok"></span></div>
+      <div class="gh"><span class="chev">▸</span>Люди й сповіщення<span class="cnt">4</span><span class="dot ok"></span></div>
+      <div class="gh"><span class="chev">▸</span>Система<span class="cnt">4</span><span class="dot warn"></span></div>
+      <div class="gh"><span class="chev">▸</span>Діагностика<span class="cnt">4</span></div>
+      <div class="me"><span class="ava">Р</span>Рома · адмін<span class="gear">мій акаунт</span></div>
+    </aside>
+    <main class="main">
+      <div class="top"><h3>Пошта</h3><span class="search">Пошук налаштування<kbd>Ctrl K</kbd></span></div>
+      <div class="panel">
+        <div class="crumb">Роботи надходять › Пошта</div>
+        <div class="ptabs"><span class="pt on">Скринька</span><span class="pt">Скачування вкладень</span><span class="pt">Фільтри пошти</span><span class="pt">Конвеєр</span><span class="pt">Підказка диска</span></div>
+        <div class="row"><span>Сервер IMAP</span><code>imap.ukr.net:993</code></div>
+        <div class="row"><span>Логін</span><code>лаб…@ukr.net</code></div>
+        <div class="row"><span>Пароль</span><code>задано ●●●●</code></div>
+        <div class="row"><span>Остання перевірка</span><code>12 с тому · 4 нові</code></div>
+        <div class="row"><span>Тека для прийнятих</span><code>Скачено, просчитано</code></div>
+      </div>
+    </main>
+  </div>
+</section>
+
+<!-- ─────────── C ─────────── -->
+<section class="variant" data-v="C">
+  <div class="vhead"><span class="vtag">C</span><h2>Вкладки зверху, картки на одній сторінці</h2></div>
+  <p class="vnote">У налаштуваннях рейки немає, зверху лише <b>6 вкладок-груп</b>. Усередині вкладки всі розділи групи лежать картками у два стовпці: головні перемикачі видно одразу, глибше веде «Детальніше». Добре для широкого екрана, зручно порівнювати сусідні налаштування. Але вкладка «Роботи надходять» виходить довгою.</p>
+  <div class="frame" style="flex-direction:column">
+    <main class="main" style="padding-top:18px">
+      <div class="top"><h3>Налаштування</h3><span class="search">Пошук налаштування<kbd>Ctrl K</kbd></span><span class="me" style="border:0;padding:0;margin:0"><span class="ava">Р</span><span class="gear">мій акаунт</span></span></div>
+      <div class="tabs">
+        <span class="tab"><span class="dot ok"></span>Роботи надходять</span>
+        <span class="tab on"><span class="dot bad"></span>Цех</span>
+        <span class="tab"><span class="dot ok"></span>Робочий день</span>
+        <span class="tab"><span class="dot ok"></span>Люди й сповіщення</span>
+        <span class="tab"><span class="dot warn"></span>Система</span>
+        <span class="tab">Діагностика</span>
+      </div>
+      <div class="cards">
+        <div class="card"><h5><span class="dot ok"></span>Верстати<span class="more">Детальніше ›</span></h5>
+          <div class="row"><span>На зв'язку</span><code>9 з 10</code></div><div class="row"><span>Без зв'язку</span><code>350i_Titan · 14 хв</code></div><div class="row"><span>Опитування</span><code>раз на 6 с</code></div></div>
+        <div class="card" style="border-color:rgba(255,107,107,.55)"><h5><span class="dot bad"></span>Пічки<span class="more">Детальніше ›</span></h5>
+          <div class="row"><span>Бочка</span><code style="color:var(--bad)">«Ошибка» з 03:24</code></div><div class="row"><span>Печі 2, 3</span><code>RUN · WAIT</code></div><div class="row"><span>Тривога в Telegram</span><span class="sw"></span></div></div>
+        <div class="card"><h5><span class="dot ok"></span>Програма Sum3D<span class="more">Детальніше ›</span></h5>
+          <div class="row"><span>Журнал прорахунків</span><code>читається · 40 с тому</code></div><div class="row"><span>Тека CAM</span><code>\\cam\Sum3D</code></div></div>
+        <div class="card"><h5><span class="dot ok"></span>Табло цеху<span class="more">Детальніше ›</span></h5>
+          <div class="row"><span>Табло на порту 8010</span><span class="sw"></span></div><div class="row"><span>Фото верстатів</span><code>8 з 10</code></div></div>
+        <div class="card"><h5>Фрези ↗<span class="more">Відкрити ›</span></h5><div class="row"><span>Запис у «Фрезы»</span><span class="sw"></span></div></div>
+        <div class="card"><h5>Нові диски ↗<span class="more">Відкрити ›</span></h5><div class="row"><span>Склад у боті</span><span class="sw off"></span></div></div>
+      </div>
+    </main>
+  </div>
+</section>
+
+<!-- ─────────── D ─────────── -->
+<section class="variant" data-v="D">
+  <div class="vhead"><span class="vtag">D</span><h2>За частотою: «щодня» → «налаштувати й забути» → «сервіс»</h2></div>
+  <p class="vnote">Інша логіка: групи не за темою, а <b>за тим, як часто адмін туди ходить</b>. Зверху те, що відкривають щодня, посередині те, що налаштовують раз, а сервіс згорнутий у самому низу. Найшвидше для щоденних справ, але один розділ треба шукати «за частотою», а не за змістом.</p>
+  <div class="frame">
+    <aside class="rail">
+      <div class="brand">KuubMill<small>ФРЕЗЕРНИЙ ЦЕНТР</small></div>
+      <div class="back">‹ Меню</div><div class="rtitle">Налаштування</div>
+      <div class="tier"><div class="gl" style="color:var(--accent)">Щодня</div>
+        <div class="ri on"><span class="ico"></span>Стан системи<span class="sp"></span><span class="dot warn"></span></div>
+        <div class="ri"><span class="ico"></span>Пічки<span class="sp"></span><span class="dot bad"></span></div>
+        <div class="ri"><span class="ico"></span>Верстати<span class="sp"></span><span class="dot ok"></span></div>
+        <div class="ri"><span class="ico"></span>Оператори</div>
+        <div class="ri"><span class="ico"></span>Telegram-бот</div></div>
+      <div class="tier"><div class="gl">Налаштувати й забути</div>
+        <div class="ri"><span class="ico"></span>Таблиця й пошта<span class="sp"></span><span class="cnt">7</span></div>
+        <div class="ri"><span class="ico"></span>Матеріали й теки<span class="sp"></span><span class="cnt">2</span></div>
+        <div class="ri"><span class="ico"></span>Sum3D і табло<span class="sp"></span><span class="cnt">2</span></div>
+        <div class="ri"><span class="ico"></span>Робочий день<span class="sp"></span><span class="cnt">4</span></div>
+        <div class="ri"><span class="ico"></span>Доступ<span class="sp"></span><span class="cnt">2</span></div></div>
+      <div class="tier fold"><div class="gl">▸ Сервіс · 8</div></div>
+      <div class="me"><span class="ava">Р</span>Рома · адмін<span class="gear">мій акаунт</span></div>
+    </aside>
+    <main class="main">
+      <div class="top"><h3>Стан системи</h3><span class="search">Пошук налаштування<kbd>Ctrl K</kbd></span></div>
+      <div class="legend"><span><span class="dot ok"></span>працює</span><span><span class="dot warn"></span>потребує уваги</span><span><span class="dot bad"></span>проблема</span><span><span class="dot"></span>не налаштовано</span></div>
+      <div class="cards">
+        <div class="card" style="border-color:rgba(255,107,107,.55)"><h5><span class="dot bad"></span>Пічки</h5><div class="row"><span>Бочка</span><code style="color:var(--bad)">«Ошибка» з 03:24</code></div></div>
+        <div class="card"><h5><span class="dot warn"></span>Оновлення</h5><div class="row"><span>Доступна</span><code>0.21.192</code></div></div>
+        <div class="card"><h5><span class="dot ok"></span>Синк таблиці</h5><div class="row"><span>Останній</span><code>12 с тому</code></div></div>
+        <div class="card"><h5><span class="dot ok"></span>Пошта</h5><div class="row"><span>Остання перевірка</span><code>12 с тому · 4 нові</code></div></div>
+      </div>
+    </main>
+  </div>
+</section>
+
+<script>
+  // ?v=A — показати лише один варіант (для знімків)
+  const v = new URLSearchParams(location.search).get("v");
+  if (v) document.querySelectorAll(".variant, h1, .lead").forEach(el => {
+    if (!(el.dataset && el.dataset.v === v)) el.style.display = "none";
+  });
+</script>
+</body>
+</html>

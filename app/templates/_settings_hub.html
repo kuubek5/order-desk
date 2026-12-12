@@ -1,0 +1,59 @@
+{# ── Пульт налаштувань (варіант A, власник 12.12.26) ─────────────────────
+   Перше, що бачить людина в «Налаштуваннях»: шість плиток-груп з реєстру
+   `settings_nav.NAV` (`hub=True`), у кожній — розділи й світлофор. Колір —
+   ЛИШЕ з плит стану (`settings_status.build_slabs`), тих самих, що стоять
+   угорі кожного розділу: пульт нічого не рахує сам і не може розійтися з
+   розділом. Розділ без плити (окрема сторінка) — без крапки, а не «зелений».
+   Плитка червоніє, коли червоний хоч один її розділ; рядок унизу називає,
+   котрий і чому. #}
+{% set _rank = {'alarm': 3, 'warn': 2, 'ok': 1} %}
+<section id="hub" class="scon-sec hub-sec" data-sec="hub">
+    <div class="hub-grid">
+        {% for group in settings_nav(user) if group.hub %}
+        {% set _w = namespace(rank=0, tone='none', title='', label='') %}
+        {% for item in group.items if not item.parent %}
+            {% set _sl = slabs.get(item.key) %}
+            {% if _sl and _rank.get(_sl.tone, 0) > _w.rank %}
+                {% set _w.rank = _rank[_sl.tone] %}{% set _w.tone = _sl.tone %}
+                {% set _w.title = item.title %}{% set _w.label = _sl.label %}
+            {% endif %}
+        {% endfor %}
+        {% set _first = group.items | rejectattr('parent') | first %}
+        <article class="hub-tile is-{{ _w.tone }}" data-hub-group="{{ group.key }}">
+            {# Заголовок веде в перший розділ групи. Група лише з окремих
+               сторінок («Діагностика») заголовком нікуди не веде: її сторінки —
+               рядки нижче. #}
+            {% if _first.kind == 'section' %}
+            <a class="hub-head" href="{{ _first.href }}" data-sec-go="{{ _first.key }}">
+                <span class="hub-dot is-{{ _w.tone }}"></span>
+                <span class="hub-title">{{ group.title }}</span>
+                <svg class="hub-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+            </a>
+            {% else %}
+            <div class="hub-head">
+                <span class="hub-dot is-{{ _w.tone }}"></span>
+                <span class="hub-title">{{ group.title }}</span>
+            </div>
+            {% endif %}
+            {% if group.hint %}<p class="hub-hint">{{ group.hint }}</p>{% endif %}
+            <ul class="hub-items">
+                {% for item in group.items if not item.parent %}
+                {% set _sl = slabs.get(item.key) %}
+                <li>
+                    <a href="{{ item.href }}"{% if item.kind == 'section' %} data-sec-go="{{ item.key }}"{% endif %}>
+                        <span class="hub-dot is-{{ _sl.tone if _sl else 'page' }}"></span>
+                        <span class="hub-name">{{ item.title }}</span>
+                        {% if _sl and _sl.label %}<em class="hub-label">{{ _sl.label }}</em>{% endif %}
+                    </a>
+                </li>
+                {% endfor %}
+            </ul>
+            {% if _w.tone in ('alarm', 'warn') %}
+            <p class="hub-msg is-{{ _w.tone }}">{{ _w.title }}: {{ _w.label }}</p>
+            {% elif _w.tone == 'ok' %}
+            <p class="hub-msg is-ok">Усе працює</p>
+            {% endif %}
+        </article>
+        {% endfor %}
+    </div>
+</section>
