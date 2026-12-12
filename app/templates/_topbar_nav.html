@@ -90,6 +90,10 @@
                 {{ nav_icon(group.icon or _first.icon_key) }}
                 <span class="rail-label">{{ group.title }}</span>
                 {% if _tone.name %}<span class="rail-grp-dot is-{{ _tone.name }}" title="{{ {'alarm': 'Є проблема', 'warn': 'Потребує уваги', 'ok': 'Працює'}[_tone.name] }}"></span>{% endif %}
+                {# Кружок синку — на рядку ГРУПИ, а не на «Журналі синку»: група
+                   згорнута, і збій синку інакше зник би з рейки (рев'ю 12.12.26).
+                   У кружка один id (його оновлює hx-swap-oob), тож він рівно один. #}
+                {% if group.items | selectattr('badge', 'equalto', 'sync_dot') | list %}{{ sync_dot(nav_sync) }}{% endif %}
             </a>
         <nav class="rail-nav-group rail-grp-items" aria-label="{{ group.title }}">
             {# Підпункти (вкладки розділу) малюються ПІД своїм господарем і
@@ -119,7 +123,6 @@
                 <a href="{{ item.href }}" class="rail-nav-item{% if spath == item.href %} is-active{% endif %}"{% if spath == item.href %} aria-current="page"{% endif %}>
                     {{ nav_icon(item.icon_key) }}
                     <span class="rail-label">{{ item.title }}</span>
-                    {% if item.badge == 'sync_dot' %}{{ sync_dot(nav_sync) }}{% endif %}
                 </a>
                 {% if kids %}<button type="button" class="rail-sub-caret" data-subtoggle="{{ item.key }}" aria-label="Показати вкладки розділу «{{ item.title }}»" aria-expanded="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>{% endif %}
             </div>

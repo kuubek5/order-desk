@@ -495,7 +495,24 @@
   function knownKey(k) {
     return sectionKeys().indexOf(k) !== -1 || Object.prototype.hasOwnProperty.call(tabHost, k);
   }
+  // Форми розділів шлють на /settings без якоря, і після «Зберегти» людина
+  // губила свій розділ (рев'ю 12.12.26). Запам'ятовуємо його на відправці й
+  // повертаємо, коли редирект прийшов без якоря.
+  var LAST_KEY = "kmSettingsLastSec";
+  main.addEventListener("submit", function (e) {
+    var sec = e.target.closest ? e.target.closest(".scon-sec") : null;
+    if (!sec || sec.dataset.sec === "hub") return;
+    var key = (location.hash || "").replace("#", "");
+    try { sessionStorage.setItem(LAST_KEY, knownKey(key) ? key : sec.dataset.sec); } catch (err) { /* приватний режим */ }
+  });
   var start = (location.hash || "").replace("#", "");
+  if (!start) {
+    try {
+      var last = sessionStorage.getItem(LAST_KEY);
+      if (last && /[?&](saved|error)=/.test(location.search)) start = last;
+    } catch (err) { /* приватний режим */ }
+  }
+  try { sessionStorage.removeItem(LAST_KEY); } catch (err) { /* приватний режим */ }
   show(knownKey(start) ? start : "hub");
   animateCounters();
   window.addEventListener("hashchange", function () {

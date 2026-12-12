@@ -5,13 +5,16 @@
    угорі кожного розділу: пульт нічого не рахує сам і не може розійтися з
    розділом. Розділ без плити (окрема сторінка) — без крапки, а не «зелений».
    Плитка червоніє, коли червоний хоч один її розділ; рядок унизу називає,
-   котрий і чому. #}
+   котрий і чому. «Усе працює» не пишемо: сірий розділ (не налаштовано) — не
+   доказ, що працює. #}
 {% set _rank = {'alarm': 3, 'warn': 2, 'ok': 1} %}
 <section id="hub" class="scon-sec hub-sec" data-sec="hub">
     <div class="hub-grid">
         {% for group in settings_nav(user) if group.hub %}
         {% set _w = namespace(rank=0, tone='none', title='', label='') %}
-        {% for item in group.items if not item.parent %}
+        {# Усі розділи групи, і вкладки теж («Скачування вкладень» у Пошті) —
+           так само рахує крапку групи рейка; інакше два сигнали розходились. #}
+        {% for item in group.items %}
             {% set _sl = slabs.get(item.key) %}
             {% if _sl and _rank.get(_sl.tone, 0) > _w.rank %}
                 {% set _w.rank = _rank[_sl.tone] %}{% set _w.tone = _sl.tone %}
@@ -50,8 +53,6 @@
             </ul>
             {% if _w.tone in ('alarm', 'warn') %}
             <p class="hub-msg is-{{ _w.tone }}">{{ _w.title }}: {{ _w.label }}</p>
-            {% elif _w.tone == 'ok' %}
-            <p class="hub-msg is-ok">Усе працює</p>
             {% endif %}
         </article>
         {% endfor %}
